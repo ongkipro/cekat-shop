@@ -12,12 +12,15 @@ import { parseMengantarPickupChoice } from '../../../../lib/mengantar-order';
 import { CRM_BANK_ACCOUNTS_SQL, CRM_STORE_SQL, crmStoreContext, formatBankAccount } from '../../../../lib/crm-template.ts';
 import {
   adminPaymentSwitchView,
-  buyerLinkOrigin,
   buyerOrderLinks,
   parsePaymentSwitchTarget,
   PaymentSwitchError,
   switchCodOrderPayment,
 } from '../../../../lib/payment-switch.ts';
+import {
+  listActiveCustomDomainHosts,
+  resolveBuyerLinkOriginForOrder,
+} from '../../../../lib/custom-domains.ts';
 import { buildPaymentNotification, recordNotification } from '../../../../lib/notifications';
 import { enqueuePurchaseForPaidOrder, manualTransferBecamePaid } from '../../../../lib/paid-order-purchase.ts';
 import {
@@ -34,6 +37,14 @@ import {
   deleteOrdersReleasingReservations,
   OrderLifecycleError,
 } from '../../../../lib/order-lifecycle';
+import {
+  deriveEffectiveCsClosing,
+  effectiveCsClosingSql,
+  isCsClosingStatus,
+  isOrderVoidForCs,
+} from '../../../../lib/order-cs-state.ts';
+import { isOrderInCsScope, resolveCsScope } from '../../../../lib/cs-scope.ts';
+import { formatWhatsappDisplay } from '../../../../lib/whatsapp-numbers.ts';
 import {
   resolveEligibleShippingRates,
   ShippingQuoteError,
@@ -54,7 +65,9 @@ const SHIPPING_STATUSES = ['pending', 'processing', 'shipped', 'delivered', 'ret
 const PAID_STATUSES = new Set(['paid', 'settled', 'success']);
 
 type OrderUpdatePayload = {
-  action?: 'dispatch-order' | 'refresh-scoring' | 'push-kelola' | 'switch-payment' | 'release-dispatch-unknown' | 'link-accepted-dispatch';
+  action?: 'dispatch-order' | 'refresh-scoring' | 'push-kelola' | 'switch-payment' | 'release-dispatch-unknown' | 'link-accepted-dispatch' | 'set-cs-closing' | 'reassign-cs';
+  cs_closing_status?: string;
+  whatsapp_number_id?: number | string | null;
   /** `switch-payment`: the prepaid method (src/lib/payment-switch.ts). */
   switch_payment?: unknown;
   /** `dispatch-order`: drop-off or a scheduled pickup (PRD A46); absent means drop-off. */
@@ -105,6 +118,15 @@ type OrderRow = {
   payment_status: string;
   shipping_status: string;
   confirmed_at: string | null;
+  cs_closing_status: string | null;
+  cs_closed_at: string | null;
+  effective_cs_closing: string | null;
+  assigned_whatsapp_id: number | null;
+  assigned_cs_id: number | null;
+  assigned_cs_name: string | null;
+  assigned_whatsapp_phone: string | null;
+  cs_assignment_overflow: number | null;
+  source_host: string | null;
   courier_code: string | null;
   courier_service: string | null;
   cnote_no: string | null;
@@ -199,6 +221,15 @@ async function loadOrder(database: D1Database, rawOrderKey: string) {
       o.payment_status,
       o.shipping_status,
       o.confirmed_at,
+      o.cs_closing_status,
+      o.cs_closed_at,
+      ${effectiveCsClosingSql('o')} AS effective_cs_closing,
+      o.assigned_whatsapp_id,
+      o.assigned_cs_id,
+      o.assigned_cs_name,
+      o.assigned_whatsapp_phone,
+      o.cs_assignment_overflow,
+      o.source_host,
       o.courier_code,
       o.courier_service,
       o.cnote_no,
@@ -252,6 +283,10 @@ export const GET: APIRoute = async ({ params, locals, url }) => {
     const db = database as D1Database;
     const order = await loadOrder(db, orderKey);
     if (!order) return jsonError('Order tidak ditemukan.', 404);
+    const csScope = await resolveCsScope(db, locals.admin);
+    if (!isOrderInCsScope(csScope, order)) {
+      return jsonError('Order tidak ditemukan.', 404);
+    }
 
     const itemsResult = await db.prepare(`
       SELECT
@@ -350,6 +385,43 @@ export const GET: APIRoute = async ({ params, locals, url }) => {
         shipping_status: order.shipping_status,
         stock_restored_at: order.stock_restored_at,
         confirmed_at: order.confirmed_at,
+        cs_closing_status: order.cs_closing_status ?? null,
+        cs_closed_at: order.cs_closed_at ?? null,
+        effective_cs_closing:
+          order.effective_cs_closing ||
+          deriveEffectiveCsClosing({
+            shippingStatus: order.shipping_status,
+            paymentStatus: order.payment_status,
+            stockRestoredAt: order.stock_restored_at,
+            csClosingStatus: order.cs_closing_status,
+          }),
+        assigned_whatsapp_id: order.assigned_whatsapp_id == null ? null : Number(order.assigned_whatsapp_id),
+        assigned_cs_id: order.assigned_cs_id == null ? null : Number(order.assigned_cs_id),
+        assigned_cs_name: order.assigned_cs_name ?? null,
+        assigned_whatsapp_phone: order.assigned_whatsapp_phone ?? null,
+        cs_assignment_overflow: Number(order.cs_assignment_overflow || 0) === 1,
+        can_reassign_cs: csScope.canReassign,
+        ...(csScope.canReassign
+          ? {
+              cs_options: await db
+                .prepare(
+                  `SELECT w.id, w.label, w.phone, w.is_active, c.username AS admin_username
+                     FROM whatsapp_numbers w
+                     LEFT JOIN admin_credentials c ON c.id = w.admin_credential_id
+                    ORDER BY w.id ASC`,
+                )
+                .all<{ id: number; label: string; phone: string; is_active: number; admin_username: string | null }>()
+                .then((res) =>
+                  (res.results ?? []).map((item) => ({
+                    id: Number(item.id),
+                    label: item.label || item.admin_username || formatWhatsappDisplay(item.phone),
+                    phone: item.phone,
+                    is_active: Number(item.is_active) === 1,
+                  })),
+                )
+                .catch(() => []),
+            }
+          : {}),
         courier_code: order.courier_code,
         courier_service: order.courier_service,
         cnote_no: order.cnote_no,
@@ -371,7 +443,15 @@ export const GET: APIRoute = async ({ params, locals, url }) => {
           bank_accounts:
             formatBankAccount(order.seller_bank_name, order.seller_account_number, order.seller_account_holder) ||
             crm.bank_accounts,
-          ...buyerOrderLinks(buyerLinkOrigin(locals.tenant?.siteUrl, url?.origin ?? ""), order),
+          ...buyerOrderLinks(
+            resolveBuyerLinkOriginForOrder(
+              locals.tenant?.siteUrl,
+              url?.origin ?? "",
+              order.source_host,
+              await listActiveCustomDomainHosts(db),
+            ),
+            order,
+          ),
         },
         // Absent unless the Kelola plugin is active; OrderDetail then shows no panel.
         kelola: await activeKelolaConfig(db, locals).then((config) =>
@@ -410,6 +490,10 @@ export const GET: APIRoute = async ({ params, locals, url }) => {
 };
 
 export const PATCH: APIRoute = async ({ params, request, locals }) => {
+  if (!locals.admin) return jsonError('Unauthorized', 401);
+  if (!['owner', 'admin', 'customer_service'].includes(locals.admin.role)) {
+    return jsonError('Akses ditolak.', 403);
+  }
   const orderKey = String(params.id || '').trim();
   if (!orderKey) return jsonError('ID order wajib diisi.', 400);
 
@@ -425,8 +509,136 @@ export const PATCH: APIRoute = async ({ params, request, locals }) => {
     const db = database as D1Database;
     const current = await loadOrder(db, orderKey);
     if (!current) return jsonError('Order tidak ditemukan.', 404);
+    const csScope = await resolveCsScope(db, locals.admin);
+    if (!isOrderInCsScope(csScope, current)) {
+      return jsonError('Order tidak ditemukan.', 404);
+    }
 
     const action = body.action;
+    if (action === 'reassign-cs') {
+      if (locals.admin.role !== 'owner' && locals.admin.role !== 'admin') {
+        return jsonError('Hanya owner atau admin yang dapat mengalihkan CS order.', 403);
+      }
+      const rawWaId = body.whatsapp_number_id;
+      if (rawWaId === null || rawWaId === '' || rawWaId === 'unassigned') {
+        await db
+          .prepare(
+            `UPDATE orders
+                SET assigned_whatsapp_id = NULL,
+                    assigned_cs_id = NULL,
+                    assigned_cs_name = NULL,
+                    assigned_whatsapp_phone = NULL,
+                    cs_assignment_overflow = 0
+              WHERE id = ?`,
+          )
+          .bind(current.id)
+          .run();
+        return jsonOk({
+          message: `Delegasi CS pada ${current.order_number} dilepas (unassigned).`,
+          data: {
+            id: current.id,
+            assigned_whatsapp_id: null,
+            assigned_cs_id: null,
+            assigned_cs_name: null,
+            assigned_whatsapp_phone: null,
+            cs_assignment_overflow: false,
+          },
+        });
+      }
+      const waId = Number(rawWaId);
+      if (!Number.isInteger(waId) || waId < 1) {
+        return jsonError('ID nomor WhatsApp CS tidak valid.', 400);
+      }
+      const wa = await db
+        .prepare(
+          `SELECT w.id, w.label, w.phone, w.admin_credential_id, c.username AS admin_username
+             FROM whatsapp_numbers w
+             LEFT JOIN admin_credentials c ON c.id = w.admin_credential_id
+            WHERE w.id = ?
+            LIMIT 1`,
+        )
+        .bind(waId)
+        .first<{
+          id: number;
+          label: string;
+          phone: string;
+          admin_credential_id: number | null;
+          admin_username: string | null;
+        }>();
+      if (!wa) return jsonError('Nomor WhatsApp CS tidak ditemukan.', 404);
+      const csName = wa.label?.trim() || wa.admin_username?.trim() || formatWhatsappDisplay(wa.phone);
+      await db
+        .prepare(
+          `UPDATE orders
+              SET assigned_whatsapp_id = ?,
+                  assigned_cs_id = ?,
+                  assigned_cs_name = ?,
+                  assigned_whatsapp_phone = ?,
+                  cs_assignment_overflow = 0
+            WHERE id = ?`,
+        )
+        .bind(wa.id, wa.admin_credential_id ?? null, csName, wa.phone, current.id)
+        .run();
+      return jsonOk({
+        message: `${current.order_number} dialihkan ke ${csName}.`,
+        data: {
+          id: current.id,
+          assigned_whatsapp_id: wa.id,
+          assigned_cs_id: wa.admin_credential_id ?? null,
+          assigned_cs_name: csName,
+          assigned_whatsapp_phone: wa.phone,
+          cs_assignment_overflow: false,
+        },
+      });
+    }
+    // Orthogonal CS closing marker (PRD A48, REQ-282, ADR-039): written ONLY
+    // here, never mutating payment_status, shipping_status, order-lifecycle,
+    // or Meta CAPI Purchase.
+    if (action === 'set-cs-closing') {
+      if (!isCsClosingStatus(body.cs_closing_status)) {
+        return jsonError('Status closing CS harus open, closed, atau lost.', 400);
+      }
+      if (isOrderVoidForCs({ shippingStatus: current.shipping_status, stockRestoredAt: current.stock_restored_at })) {
+        return jsonError('Pesanan batal atau retur tidak dapat diubah status closing-nya.', 409);
+      }
+      const nextClosing = body.cs_closing_status;
+      const closedAt = nextClosing === 'closed' ? new Date().toISOString() : null;
+      const result = await db
+        .prepare(
+          `UPDATE orders
+              SET cs_closing_status = ?,
+                  cs_closed_at = ?
+            WHERE id = ?
+              AND stock_restored_at IS NULL
+              AND shipping_status NOT IN ('cancelled', 'returned')`,
+        )
+        .bind(nextClosing, closedAt, current.id)
+        .run();
+      if (!result.meta?.changes) {
+        return jsonError('Status order baru saja berubah. Muat ulang halaman.', 409);
+      }
+      const effective = deriveEffectiveCsClosing({
+        shippingStatus: current.shipping_status,
+        paymentStatus: current.payment_status,
+        stockRestoredAt: current.stock_restored_at,
+        csClosingStatus: nextClosing,
+      });
+      return jsonOk({
+        message:
+          nextClosing === 'closed'
+            ? `${current.order_number} ditandai Closing.`
+            : nextClosing === 'lost'
+              ? `${current.order_number} ditandai Tidak Closing.`
+              : `Status Closing ${current.order_number} dibuka kembali.`,
+        data: {
+          id: current.id,
+          order_number: current.order_number,
+          cs_closing_status: nextClosing,
+          cs_closed_at: closedAt,
+          effective_cs_closing: effective,
+        },
+      });
+    }
     // Audit 2026-10-31 M-1: a push whose outcome was unknown blocks the order
     // until someone has checked Mengantar. Releasing it risks a second parcel,
     // so it is owner and admin only.
@@ -927,6 +1139,16 @@ export const PATCH: APIRoute = async ({ params, request, locals }) => {
         shipping_status: updated.shipping_status,
         stock_restored_at: updated.stock_restored_at,
         confirmed_at: updated.confirmed_at,
+        cs_closing_status: updated.cs_closing_status ?? null,
+        cs_closed_at: updated.cs_closed_at ?? null,
+        effective_cs_closing:
+          updated.effective_cs_closing ||
+          deriveEffectiveCsClosing({
+            shippingStatus: updated.shipping_status,
+            paymentStatus: updated.payment_status,
+            stockRestoredAt: updated.stock_restored_at,
+            csClosingStatus: updated.cs_closing_status,
+          }),
         courier_code: updated.courier_code,
         courier_service: updated.courier_service,
         cnote_no: updated.cnote_no,
@@ -952,6 +1174,9 @@ export const PATCH: APIRoute = async ({ params, request, locals }) => {
 };
 export const DELETE: APIRoute = async ({ params, locals }) => {
   if (!locals.admin) return jsonError('Unauthorized', 401);
+  if (locals.admin.role !== 'owner' && locals.admin.role !== 'admin') {
+    return jsonError('Hanya owner atau admin yang dapat menghapus pesanan.', 403);
+  }
   const orderKey = params.id?.trim();
   if (!orderKey) return jsonError('Order ID missing', 400);
 

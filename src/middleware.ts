@@ -28,6 +28,12 @@ import {
 } from './lib/operational-alerts';
 import { CMS_VERSION } from './lib/version';
 import { resolveHostRedirect } from './lib/host-redirect';
+import {
+  evaluateLpOnlyAccess,
+  isCanonicalOrLocalHost,
+  lookupCustomDomainByHost,
+  stampInternalLpRootHeader,
+} from './lib/custom-domains';
 import { edgeCacheRequest, readEdgeCache, readUploadCache, uploadCacheRequest, writeEdgeCache, writeUploadCache } from './lib/edge-cache';
 
 const JSON_HEADERS = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
@@ -322,6 +328,85 @@ export function createMiddleware(
     return applySecurityHeaders(context.redirect('/hello'), true);
   }
 
+  // Anti-Spy multi-domain LP routing (PRD A48, REQ-288..REQ-290, ADR-038).
+  // Short-circuits with ZERO D1 reads whenever the host is the primary domain,
+  // localhost, a bare IP, or *.workers.dev. Note: resolveTenantConfig falls
+  // back to the placeholder `https://example.com` when `stores.site_url` is
+  // unset, so fall back to runtime `PUBLIC_SITE_URL` before short-circuiting.
+  const primarySiteUrl =
+    context.locals.tenant.siteUrl && context.locals.tenant.siteUrl !== 'https://example.com'
+      ? context.locals.tenant.siteUrl
+      : siteUrl;
+  if (
+    identity.state === 'installed' &&
+    identityDb &&
+    !isCanonicalOrLocalHost(url.hostname, primarySiteUrl)
+  ) {
+    const lookup = await lookupCustomDomainByHost(identityDb, url.hostname);
+    if (lookup.status === 'inactive') {
+      const inactiveResponse = new Response('Not Found', {
+        status: 404,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Robots-Tag': 'noindex, nofollow',
+        },
+      });
+      return applySecurityHeaders(inactiveResponse, true);
+    }
+    if (lookup.status === 'error') {
+      const errorResponse = new Response('Service Unavailable', {
+        status: 503,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Robots-Tag': 'noindex, nofollow',
+        },
+      });
+      return applySecurityHeaders(errorResponse, true);
+    }
+    if (lookup.status === 'active') {
+      const matchedDomain = lookup.domain;
+      context.locals.customDomain = matchedDomain;
+      // Override tenant origin so canonical, og:url, and JSON-LD emit the
+      // custom domain rather than leaking the primary store host (H2).
+      context.locals.tenant = {
+        ...context.locals.tenant,
+        siteUrl: `${url.protocol}//${url.host}`,
+      };
+      if (matchedDomain.mode === 'lp_only') {
+        const decision = evaluateLpOnlyAccess(
+          url.pathname,
+          matchedDomain.allowedSlugs,
+          matchedDomain.rootLandingPageSlug,
+        );
+        if (decision.action === 'deny') {
+          const denied = new Response('Not Found', {
+            status: 404,
+            headers: {
+              'Content-Type': 'text/plain; charset=utf-8',
+              'Cache-Control': 'no-store',
+              'X-Robots-Tag': 'noindex, nofollow',
+            },
+          });
+          return applySecurityHeaders(denied, true);
+        }
+        if (decision.action === 'rewrite-root') {
+          const rewrittenHeaders = new Headers(context.request.headers);
+          stampInternalLpRootHeader(rewrittenHeaders);
+          const rewrittenRequest = new Request(
+            new URL(`/${decision.slug}${url.search}`, url.origin),
+            {
+              method: context.request.method,
+              headers: rewrittenHeaders,
+            },
+          );
+          return context.rewrite(rewrittenRequest);
+        }
+      }
+    }
+  }
+
   // A native landing page that has taken over a product page must answer on
   // the product URL only. Its route is a real file, so it never reaches the
   // `[slug].astro` catch-all that redirects CMS pages — this is the only place
@@ -334,6 +419,7 @@ export function createMiddleware(
   // paid for once.
   if (
     identity.state === 'installed' &&
+    context.locals.customDomain?.mode !== 'lp_only' &&
     !context.request.headers.get('x-adsbook-product-page') &&
     isRegisteredNativeSlug(url.pathname.replace(/^\/|\/$/g, ''))
   ) {
@@ -400,6 +486,7 @@ export function createMiddleware(
     }
     const { mustChangePassword } = session;
     context.locals.admin = {
+      credentialId: session.credentialId,
       username: session.username,
       role: session.role,
       mustChangePassword,

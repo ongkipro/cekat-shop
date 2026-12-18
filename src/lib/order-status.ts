@@ -36,6 +36,8 @@ export type PublicOrderStatus = {
    * so a later catalogue edit cannot restate a past order's value.
    */
   product_value: number;
+  /** Server-assigned CS WhatsApp number for this order (PRD A48, REQ-286). */
+  assigned_whatsapp_phone: string | null;
   payment: PublicPaymentStatus | null;
 };
 
@@ -50,6 +52,7 @@ type PublicOrderStatusRow = {
   seller_bank_name?: string | null;
   seller_account_holder?: string | null;
   seller_account_number?: string | null;
+  assigned_whatsapp_phone?: string | null;
   channel_code?: string | null;
   fee_bearer?: string | null;
   transaction_status?: string | null;
@@ -87,6 +90,7 @@ export async function loadPublicOrderStatus(
         o.seller_bank_name,
         o.seller_account_holder,
         o.seller_account_number,
+        o.assigned_whatsapp_phone,
         pt.channel_code,
         pt.fee_bearer,
         pt.status AS transaction_status,
@@ -126,6 +130,7 @@ export async function loadPublicOrderStatus(
     status: orderRow.shipping_status || "pending",
     total_amount: Number(orderRow.total_amount ?? 0),
     product_value: Number(orderRow.product_value ?? 0),
+    assigned_whatsapp_phone: orderRow.assigned_whatsapp_phone || null,
     payment:
       orderRow.channel_code ||
       orderRow.payment_method === "manual_transfer" ||

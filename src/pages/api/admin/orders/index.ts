@@ -1,7 +1,11 @@
 import type { APIRoute } from 'astro';
 import { jsonError, jsonOk } from '../../../../lib/api.ts';
 import { CRM_BANK_ACCOUNTS_SQL, CRM_STORE_SQL, crmStoreContext, formatBankAccount } from '../../../../lib/crm-template.ts';
-import { buyerLinkOrigin, buyerOrderLinks } from '../../../../lib/payment-switch.ts';
+import { buyerOrderLinks } from '../../../../lib/payment-switch.ts';
+import {
+  listActiveCustomDomainHosts,
+  resolveBuyerLinkOriginForOrder,
+} from '../../../../lib/custom-domains.ts';
 import { getRuntimeEnv } from '../../../../lib/env.ts';
 import { shippingStatusLabel } from '../../../../lib/shipping-status.ts';
 import { readOrderFollowUpsFor, type OrderFollowUp } from '../../../../lib/order-follow-up.ts';
@@ -21,6 +25,17 @@ import {
 import type { AdminShippingStatus } from '../../../../lib/order-lifecycle.ts';
 import { isRecentReceiverRefusal, scheduleReceiverPerformanceRefresh } from '../../../../lib/rts-scoring.ts';
 import { AWAITING_PAYMENT_SQL, LIST_SHIPPING_STATUS_SQL, orderListFilter } from '../../../../lib/order-list-filter.ts';
+import {
+  assertOrdersInCsScope,
+  csOrderScopePredicate,
+  resolveCsScope,
+} from '../../../../lib/cs-scope.ts';
+import {
+  deriveEffectiveCsClosing,
+  effectiveCsClosingSql,
+  orderFollowedUpSql,
+  orderVoidForCsSql,
+} from '../../../../lib/order-cs-state.ts';
 import {
   sourceFacetStatement,
   sourceFilterOptions,
@@ -88,6 +103,15 @@ type OrderRow = {
   ad_click_ids: string | null;
   source_page_path: string | null;
   source_slug: string | null;
+  source_host?: string | null;
+  cs_closing_status?: string | null;
+  cs_closed_at?: string | null;
+  effective_cs_closing?: string | null;
+  assigned_whatsapp_id?: number | null;
+  assigned_cs_id?: number | null;
+  assigned_cs_name?: string | null;
+  assigned_whatsapp_phone?: string | null;
+  cs_assignment_overflow?: number | null;
   created_at: string;
 };
 
@@ -173,14 +197,28 @@ export const GET: APIRoute = async ({ url, locals, request }) => {
   const { parts: whereParts, params } = filter;
 
   try {
+    const db = database as D1Database;
+    const csScope = await resolveCsScope(db, locals.admin);
+    const scopePred = csOrderScopePredicate(csScope);
+    if (scopePred) {
+      whereParts.push(scopePred.sql);
+      params.push(...scopePred.params);
+    }
+
     const whereClause = ` WHERE ${whereParts.join(' AND ')}`;
     // Same filters minus the status predicate, for the chips: selecting one
     // must not zero the others.
     const chipParts = whereParts.filter((_, index) => index !== filter.statusPart);
     const chipParams = params.filter((_, index) => index !== filter.statusParam);
     const chipWhereClause = ` WHERE ${chipParts.join(' AND ')}`;
+    // Same filters minus CS quick-tag predicates, so Belum FU / Sudah FU / Closing
+    // pills keep accurate counts as operators toggle between them.
+    const csPartSet = new Set(filter.csPartIndices);
+    const csParamSet = new Set(filter.csParamIndices);
+    const csChipParts = whereParts.filter((_, index) => !csPartSet.has(index));
+    const csChipParams = params.filter((_, index) => !csParamSet.has(index));
+    const csChipWhereClause = ` WHERE ${csChipParts.join(' AND ')}`;
     const offset = (page - 1) * limit;
-    const db = database as D1Database;
 
     const countStmt = db
       .prepare(`SELECT COUNT(*) AS total_items FROM orders${whereClause}`)
@@ -265,6 +303,15 @@ export const GET: APIRoute = async ({ url, locals, request }) => {
           ad_click_ids,
           source_page_path,
           source_slug,
+          source_host,
+          cs_closing_status,
+          cs_closed_at,
+          ${effectiveCsClosingSql()} AS effective_cs_closing,
+          assigned_whatsapp_id,
+          assigned_cs_id,
+          assigned_cs_name,
+          assigned_whatsapp_phone,
+          cs_assignment_overflow,
           created_at
         FROM orders
         ${whereClause}
@@ -272,7 +319,7 @@ export const GET: APIRoute = async ({ url, locals, request }) => {
         LIMIT ? OFFSET ?
       `).bind(...params, limit, offset);
     const withSourceOptions = url.searchParams.get('source_options') === '1';
-    const [countResult, rowResult, summaryResult, crmResult, bankResult, statusCountResult, labelResult, facetResult] = await db.batch([
+    const [countResult, rowResult, summaryResult, crmResult, bankResult, statusCountResult, labelResult, facetResult, csCountResult] = await db.batch([
       countStmt,
       ordersStmt,
       // Scoped to the active filters. These cards used to answer for the whole
@@ -300,6 +347,14 @@ export const GET: APIRoute = async ({ url, locals, request }) => {
       withSourceOptions
         ? sourceFacetStatement(db, 'orders')
         : db.prepare('SELECT NULL AS slug, 0 AS count WHERE 0'),
+      db.prepare(`
+        SELECT
+          SUM(CASE WHEN NOT ${orderVoidForCsSql()} AND NOT ${orderFollowedUpSql()} THEN 1 ELSE 0 END) AS unfollowed_count,
+          SUM(CASE WHEN NOT ${orderVoidForCsSql()} AND ${orderFollowedUpSql()} THEN 1 ELSE 0 END) AS followed_count,
+          SUM(CASE WHEN ${effectiveCsClosingSql()} = 'closed' THEN 1 ELSE 0 END) AS closed_count,
+          SUM(CASE WHEN cs_assignment_overflow = 1 AND NOT ${orderVoidForCsSql()} THEN 1 ELSE 0 END) AS overflow_count
+        FROM orders${csChipWhereClause}
+      `).bind(...csChipParams),
     ]);
     const facets = (facetResult?.results ?? []) as Array<{ slug: string; count: number }>;
     const sourceLabels = sourceLabelsFromRows(
@@ -344,6 +399,7 @@ export const GET: APIRoute = async ({ url, locals, request }) => {
       console.error('admin-orders-follow-up-read-failed', error instanceof Error ? error.name : 'unknown');
     }
 
+    const activeCustomHosts = await listActiveCustomDomainHosts(db);
     return jsonOk({
       data: rows.map((row) => {
         const dispatch = getMengantarDispatchEligibility({
@@ -357,6 +413,12 @@ export const GET: APIRoute = async ({ url, locals, request }) => {
           courierCode: row.courier_code,
           pickupAddressId: row.pickup_address_id || fallbackPickupAddressId,
         });
+        const linkOrigin = resolveBuyerLinkOriginForOrder(
+          locals.tenant?.siteUrl,
+          url.origin,
+          row.source_host,
+          activeCustomHosts,
+        );
         return {
           id: row.id,
           order_number: row.order_number,
@@ -383,7 +445,7 @@ export const GET: APIRoute = async ({ url, locals, request }) => {
           bank_accounts:
             formatBankAccount(row.seller_bank_name, row.seller_account_number, row.seller_account_holder) ||
             crm.bank_accounts,
-          ...buyerOrderLinks(buyerLinkOrigin(locals.tenant?.siteUrl, url.origin), row),
+          ...buyerOrderLinks(linkOrigin, row),
           dispatch_eligible: dispatch.eligible,
           dispatch_reason: dispatch.reason,
           provider_dispatch_error: row.provider_dispatch_error,
@@ -393,6 +455,21 @@ export const GET: APIRoute = async ({ url, locals, request }) => {
           source_page_path: row.source_page_path,
           source_slug: row.source_slug,
           source_label: row.source_slug ? sourceLabels.get(row.source_slug)?.label ?? row.source_slug : null,
+          cs_closing_status: row.cs_closing_status ?? null,
+          cs_closed_at: row.cs_closed_at ?? null,
+          effective_cs_closing:
+            row.effective_cs_closing ||
+            deriveEffectiveCsClosing({
+              shippingStatus: row.shipping_status,
+              paymentStatus: row.payment_status,
+              stockRestoredAt: row.stock_restored_at,
+              csClosingStatus: row.cs_closing_status,
+            }),
+          assigned_whatsapp_id: row.assigned_whatsapp_id == null ? null : Number(row.assigned_whatsapp_id),
+          assigned_cs_id: row.assigned_cs_id == null ? null : Number(row.assigned_cs_id),
+          assigned_cs_name: row.assigned_cs_name ?? null,
+          assigned_whatsapp_phone: row.assigned_whatsapp_phone ?? null,
+          cs_assignment_overflow: Number(row.cs_assignment_overflow || 0) === 1,
           created_at: row.created_at,
           follow_ups: followUps ? followUps.get(Number(row.id)) ?? [] : null,
         };
@@ -426,6 +503,36 @@ export const GET: APIRoute = async ({ url, locals, request }) => {
         delivered: statusCounts.delivered || 0,
         cancelled: statusCounts.cancelled || 0,
       },
+      cs_counts: {
+        unfollowed: Number((csCountResult?.results?.[0] as { unfollowed_count?: number } | undefined)?.unfollowed_count ?? 0),
+        followed: Number((csCountResult?.results?.[0] as { followed_count?: number } | undefined)?.followed_count ?? 0),
+        closed: Number((csCountResult?.results?.[0] as { closed_count?: number } | undefined)?.closed_count ?? 0),
+      },
+      cs_meta: {
+        unlinked_fallback: csScope.unlinkedFallback,
+        can_reassign: csScope.canReassign,
+        overflow_count: Number((csCountResult?.results?.[0] as { overflow_count?: number } | undefined)?.overflow_count ?? 0),
+        ...(withSourceOptions && csScope.canReassign
+          ? {
+              cs_options: await db
+                .prepare(
+                  `SELECT w.id, w.label, w.phone, c.username AS admin_username
+                     FROM whatsapp_numbers w
+                     LEFT JOIN admin_credentials c ON c.id = w.admin_credential_id
+                    ORDER BY w.id ASC`,
+                )
+                .all<{ id: number; label: string; phone: string; admin_username: string | null }>()
+                .then((res) =>
+                  (res.results ?? []).map((item) => ({
+                    id: Number(item.id),
+                    label: item.label || item.admin_username || item.phone,
+                    phone: item.phone,
+                  })),
+                )
+                .catch(() => []),
+            }
+          : {}),
+      },
     });
   } catch (error) {
     console.error('admin-orders-get', error);
@@ -434,6 +541,10 @@ export const GET: APIRoute = async ({ url, locals, request }) => {
 };
 
 export const POST: APIRoute = async ({ request, locals }) => {
+  if (!locals.admin) return jsonError('Unauthorized', 401);
+  if (!['owner', 'admin', 'customer_service'].includes(locals.admin.role)) {
+    return jsonError('Akses ditolak.', 403);
+  }
   const database = getRuntimeEnv(locals)?.OMS_DB;
   if (!database || typeof database !== 'object') {
     return jsonError('Database order belum tersedia.', 503);
@@ -442,6 +553,9 @@ export const POST: APIRoute = async ({ request, locals }) => {
   if (!body) {
     return jsonError('Payload order tidak valid.', 400);
   }
+
+  const db = database as D1Database;
+  const csScope = await resolveCsScope(db, locals.admin);
 
   if (Array.isArray(body.order_ids) || typeof body.status === 'string') {
     let update: BulkStatusUpdate;
@@ -454,9 +568,13 @@ export const POST: APIRoute = async ({ request, locals }) => {
       );
     }
 
+    if (csScope.restricted && !(await assertOrdersInCsScope(db, csScope, update.orderIds))) {
+      return jsonError('Order tidak ditemukan.', 404);
+    }
+
     try {
       const updatedCount = await updateAdminOrderShippingStatuses(
-        database as D1Database,
+        db,
         update.orderIds,
         update.status,
       );
@@ -486,10 +604,12 @@ export const POST: APIRoute = async ({ request, locals }) => {
   if (orderIds.length === 0 || orderIds.length > 50) {
     return jsonError('Pilih 1 sampai 50 order untuk dikirim ke Mengantar.', 400);
   }
+  if (csScope.restricted && !(await assertOrdersInCsScope(db, csScope, orderIds))) {
+    return jsonError('Order tidak ditemukan.', 404);
+  }
   const pickupChoice = parseMengantarPickupChoice(body.pickup);
   if (!pickupChoice.ok) return jsonError(pickupChoice.reason, 400);
 
-  const db = database as D1Database;
   // One slot per pickup address for the whole batch (PRD A46).
   const pickup = { choice: pickupChoice.choice, timeIds: new Map<string, string>() };
   const results = await runMengantarOrderQueue(
@@ -504,6 +624,9 @@ export const POST: APIRoute = async ({ request, locals }) => {
 };
 export const DELETE: APIRoute = async ({ request, locals }) => {
   if (!locals.admin) return jsonError('Unauthorized', 401);
+  if (locals.admin.role !== 'owner' && locals.admin.role !== 'admin') {
+    return jsonError('Hanya owner atau admin yang dapat menghapus pesanan.', 403);
+  }
   const database = getRuntimeEnv(locals)?.OMS_DB;
   if (!database || typeof database !== 'object') {
     return jsonError('Database order belum tersedia.', 503);

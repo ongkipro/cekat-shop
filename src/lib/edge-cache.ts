@@ -35,6 +35,7 @@
  */
 import { SESSION_COOKIE_NAME } from "./auth.ts";
 import { CLICK_ID_KEYS } from "./click-ids.ts";
+import { isInternalLpRootRequest } from "./custom-domains.ts";
 import { resolveProvinceCode } from "./geo.ts";
 
 export const EDGE_CACHE_SECONDS = 120;
@@ -78,6 +79,10 @@ export function edgeCacheRequest(request: Request, url: URL): Request | null {
   // landing page's key, where a direct visit would be served it instead of
   // the redirect to the product URL.
   if (request.headers.has("x-adsbook-product-page")) return null;
+  // A custom domain's root path `/` rewrites internally to its root LP slug
+  // with canonical `/`. Keep that rewritten render out of `/<slug>`'s cache
+  // entry (verified by per-isolate token so clients cannot spoof a cache bypass).
+  if (isInternalLpRootRequest(request)) return null;
   // A cap on what an arbitrary query string can add to the cache.
   if (url.search.length > 200) return null;
   const path = edgeCachePath(url.pathname);

@@ -798,6 +798,69 @@ test("bulk delete route reports the orders it actually deleted", async () => {
   assert.equal(payload.deleted_count, 2);
 });
 
+test("bulk order POST and single/bulk DELETE enforce authentication and role gates (A48-P0.1)", async () => {
+  const database = databaseWithOrders(order(45));
+  const noSession = { runtimeEnv: { OMS_DB: database as unknown as D1Database } };
+  const csSession = {
+    admin: { credentialId: 7, username: "cs1", role: "customer_service", mustChangePassword: false },
+    runtimeEnv: { OMS_DB: database as unknown as D1Database },
+  };
+  const advertiserSession = {
+    admin: { credentialId: 8, username: "adv1", role: "advertiser", mustChangePassword: false },
+    runtimeEnv: { OMS_DB: database as unknown as D1Database },
+  };
+
+  // Unauthenticated bulk POST & DELETE fail closed with 401.
+  const unauthPost = await bulkRoute.POST({
+    request: new Request("https://example.test/api/admin/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ order_ids: ["45"], status: "cancelled" }),
+    }),
+    locals: noSession,
+  } as never);
+  assert.equal(unauthPost.status, 401);
+
+  const unauthDelete = await bulkRoute.DELETE({
+    request: new Request("https://example.test/api/admin/orders", {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ids: [45] }),
+    }),
+    locals: noSession,
+  } as never);
+  assert.equal(unauthDelete.status, 401);
+
+  // Advertiser is refused on bulk POST (403) and DELETE (403).
+  const advPost = await bulkRoute.POST({
+    request: new Request("https://example.test/api/admin/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ order_ids: ["45"], status: "cancelled" }),
+    }),
+    locals: advertiserSession,
+  } as never);
+  assert.equal(advPost.status, 403);
+
+  // customer_service cannot bulk-delete or single-delete orders (403).
+  const csBulkDelete = await bulkRoute.DELETE({
+    request: new Request("https://example.test/api/admin/orders", {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ids: [45] }),
+    }),
+    locals: csSession,
+  } as never);
+  assert.equal(csBulkDelete.status, 403);
+
+  const csSingleDelete = await detailRoute.DELETE({
+    params: { id: "45" },
+    locals: csSession,
+  } as never);
+  assert.equal(csSingleDelete.status, 403);
+  assert.equal(database.state.orders.has(45), true, "order untouched after refused deletes");
+});
+
 for (const [name, invoke] of [
   [
     "single",

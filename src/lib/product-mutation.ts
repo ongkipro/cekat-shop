@@ -19,6 +19,7 @@ export type ProductMutationPayload = {
   is_active?: unknown;
   image_url?: unknown;
   variants?: unknown;
+  cs_whatsapp_ids?: unknown;
 };
 
 export type ProductStatusTogglePayload = {
@@ -99,6 +100,8 @@ type ParsedProduct = {
   image_url: string | null;
   is_active: boolean;
   variants: ParsedVariant[];
+  /** Undefined keeps stored product_cs_assignments; [] resets to global pool. */
+  cs_whatsapp_ids?: number[];
 };
 
 type ParseResult<T> = { value: T } | { error: string; status?: number };
@@ -326,6 +329,26 @@ export function parseProductMutationPayload(
     });
   }
 
+  let csWhatsappIds: number[] | undefined;
+  if (body.cs_whatsapp_ids !== undefined) {
+    if (!Array.isArray(body.cs_whatsapp_ids)) {
+      return { error: "Daftar delegasi CS produk harus berupa array." };
+    }
+    const parsedIds: number[] = [];
+    const seen = new Set<number>();
+    for (const rawId of body.cs_whatsapp_ids) {
+      const id = parseInteger(rawId);
+      if (id === null || id <= 0) {
+        return { error: "ID nomor WhatsApp CS tidak valid." };
+      }
+      if (!seen.has(id)) {
+        seen.add(id);
+        parsedIds.push(id);
+      }
+    }
+    csWhatsappIds = parsedIds;
+  }
+
   const value = {
     id: productId,
     title,
@@ -336,6 +359,7 @@ export function parseProductMutationPayload(
     ...(googleCategoryId !== undefined
       ? { google_category_id: googleCategoryId, google_category_path: googleCategoryPath ?? null }
       : {}),
+    ...(csWhatsappIds !== undefined ? { cs_whatsapp_ids: csWhatsappIds } : {}),
     image_url: imageUrl || null,
     is_active: isActive,
     variants,

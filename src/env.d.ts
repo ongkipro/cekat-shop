@@ -92,7 +92,10 @@ declare namespace App {
      * build-time constant — see DECISIONS.md ADR-003.
      */
     tenant: import("./lib/tenant").PublicTenantConfig;
+    /** Set when the request host matches an active `custom_domains` row (ADR-038). */
+    customDomain?: import("./lib/custom-domains").ResolvedCustomDomain;
     admin?: {
+      credentialId?: number;
       username: string;
       role: import("./lib/auth").AdminRole;
       mustChangePassword: boolean;

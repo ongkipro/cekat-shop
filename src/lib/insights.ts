@@ -11,6 +11,8 @@ import {
   type InsightsPeriod,
 } from "./insights-period.ts";
 import { leadRowSql, orderRowSql, releasedOrderSql } from "./order-metrics.ts";
+import { effectiveCsClosingSql, orderFollowedUpSql, orderVoidForCsSql } from "./order-cs-state.ts";
+import { wibDayStartUtcIso } from "./cs-assignment.ts";
 import { getProvinceName, normalizeProvinceCode } from "./province.ts";
 import {
   SOURCE_SLUG_NONE_LABEL,
@@ -932,6 +934,176 @@ export function shapeUtm(groups: readonly UtmGroupRow[]) {
 export async function utmReport(database: D1Database, period: InsightsPeriod, filter: InsightsFilter = {}) {
   const results = (await database.batch(utmStatements(database, period, filter))) as BatchResult[];
   return { data: shapeUtm(rowsOf<UtmGroupRow>(results[0])), rowsRead: batchRowsRead(results) };
+}
+
+// ── A-459 CS closing performance report ─────────────────────────────────────
+
+type CsWhatsappMetaRow = {
+  id: number;
+  label: string;
+  phone: string;
+  is_active: number;
+  daily_lead_limit: number;
+  is_backup: number;
+  admin_username: string | null;
+};
+
+type CsPerfGroupRow = {
+  assigned_whatsapp_id: number | null;
+  total_orders: number;
+  unfollowed_orders: number;
+  closing_orders: number;
+  cancelled_orders: number;
+  revenue: number;
+};
+
+type CsTodayCountRow = {
+  assigned_whatsapp_id: number;
+  today_used: number;
+};
+
+export type CsPerformanceRow = {
+  key: string;
+  whatsapp_id: number | null;
+  label: string;
+  phone: string | null;
+  operator_username: string | null;
+  is_active: boolean;
+  is_backup: boolean;
+  daily_lead_limit: number;
+  today_used: number;
+  total_orders: number;
+  unfollowed_orders: number;
+  closing_orders: number;
+  closing_rate: number;
+  cancelled_orders: number;
+  revenue: number;
+};
+
+export async function csPerformanceReport(
+  database: D1Database,
+  period: InsightsPeriod,
+  filter: InsightsFilter = {},
+  now: Date = new Date(),
+) {
+  const { sql: periodSql, params: periodParams } = periodClause(period);
+  const extra = filterClause(filter);
+  const where = `(${ORDER_ROW}) AND ${periodSql}${extra.sql}`;
+  const dayStart = wibDayStartUtcIso(now);
+
+  const results = (await database.batch([
+    database.prepare(
+      `SELECT w.id, w.label, w.phone, w.is_active, w.daily_lead_limit, w.is_backup,
+              c.username AS admin_username
+         FROM whatsapp_numbers w
+         LEFT JOIN admin_credentials c ON c.id = w.admin_credential_id
+        ORDER BY w.id ASC`,
+    ),
+    database
+      .prepare(
+        `SELECT
+           assigned_whatsapp_id,
+           COUNT(*) AS total_orders,
+           SUM(CASE WHEN NOT ${orderVoidForCsSql()} AND NOT ${orderFollowedUpSql()} THEN 1 ELSE 0 END) AS unfollowed_orders,
+           SUM(CASE WHEN ${effectiveCsClosingSql()} = 'closed' THEN 1 ELSE 0 END) AS closing_orders,
+           SUM(CASE WHEN ${orderVoidForCsSql()} THEN 1 ELSE 0 END) AS cancelled_orders,
+           COALESCE(SUM(CASE WHEN ${LIVE} THEN total_amount ELSE 0 END), 0) AS revenue
+         FROM orders
+         WHERE ${where}
+         GROUP BY assigned_whatsapp_id`,
+      )
+      .bind(...periodParams, ...extra.params),
+    database
+      .prepare(
+        `SELECT assigned_whatsapp_id, COUNT(*) AS today_used
+           FROM orders
+          WHERE assigned_whatsapp_id IS NOT NULL
+            AND shipping_status <> 'abandoned'
+            AND created_at >= ?
+          GROUP BY assigned_whatsapp_id`,
+      )
+      .bind(dayStart),
+  ])) as BatchResult[];
+
+  const waRows = rowsOf<CsWhatsappMetaRow>(results[0]);
+  const perfByWa = new Map<number | null, CsPerfGroupRow>();
+  for (const row of rowsOf<CsPerfGroupRow>(results[1])) {
+    const key = row.assigned_whatsapp_id == null ? null : Number(row.assigned_whatsapp_id);
+    perfByWa.set(key, row);
+  }
+  const todayByWa = new Map<number, number>();
+  for (const row of rowsOf<CsTodayCountRow>(results[2])) {
+    todayByWa.set(Number(row.assigned_whatsapp_id), num(row.today_used));
+  }
+
+  const shaped: CsPerformanceRow[] = waRows.map((wa) => {
+    const id = Number(wa.id);
+    const stats = perfByWa.get(id);
+    const totalOrders = num(stats?.total_orders);
+    const closingOrders = num(stats?.closing_orders);
+    return {
+      key: `wa:${id}`,
+      whatsapp_id: id,
+      label: wa.label?.trim() || wa.admin_username?.trim() || wa.phone,
+      phone: wa.phone,
+      operator_username: wa.admin_username || null,
+      is_active: Number(wa.is_active) === 1,
+      is_backup: Number(wa.is_backup) === 1,
+      daily_lead_limit: Math.max(0, num(wa.daily_lead_limit)),
+      today_used: todayByWa.get(id) ?? 0,
+      total_orders: totalOrders,
+      unfollowed_orders: num(stats?.unfollowed_orders),
+      closing_orders: closingOrders,
+      closing_rate: pct(closingOrders, totalOrders),
+      cancelled_orders: num(stats?.cancelled_orders),
+      revenue: num(stats?.revenue),
+    };
+  });
+
+  const unassigned = perfByWa.get(null);
+  if (unassigned && num(unassigned.total_orders) > 0) {
+    const totalOrders = num(unassigned.total_orders);
+    const closingOrders = num(unassigned.closing_orders);
+    shaped.push({
+      key: "unassigned",
+      whatsapp_id: null,
+      label: "Belum di-assign (Unassigned)",
+      phone: null,
+      operator_username: null,
+      is_active: true,
+      is_backup: false,
+      daily_lead_limit: 0,
+      today_used: 0,
+      total_orders: totalOrders,
+      unfollowed_orders: num(unassigned.unfollowed_orders),
+      closing_orders: closingOrders,
+      closing_rate: pct(closingOrders, totalOrders),
+      cancelled_orders: num(unassigned.cancelled_orders),
+      revenue: num(unassigned.revenue),
+    });
+  }
+
+  const totals = shaped.reduce(
+    (sum, row) => ({
+      total_orders: sum.total_orders + row.total_orders,
+      unfollowed_orders: sum.unfollowed_orders + row.unfollowed_orders,
+      closing_orders: sum.closing_orders + row.closing_orders,
+      cancelled_orders: sum.cancelled_orders + row.cancelled_orders,
+      revenue: sum.revenue + row.revenue,
+    }),
+    { total_orders: 0, unfollowed_orders: 0, closing_orders: 0, cancelled_orders: 0, revenue: 0 },
+  );
+
+  return {
+    data: {
+      rows: shaped,
+      totals: {
+        ...totals,
+        closing_rate: pct(totals.closing_orders, totals.total_orders),
+      },
+    },
+    rowsRead: batchRowsRead(results),
+  };
 }
 
 // ── Route boundary ──────────────────────────────────────────────────────────

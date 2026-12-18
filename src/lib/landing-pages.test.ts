@@ -102,6 +102,11 @@ class SqliteD1Database {
       INSERT INTO products (id, slug, title) VALUES (20002, 'benih-jagung', 'Benih Jagung');
       INSERT INTO products (id, slug, title, is_active) VALUES (20003, 'produk-mati', 'Produk Mati', 0);
     `);
+    const migrationsDir = new URL("../db/migrations/", import.meta.url);
+    const customDomainsMigration = readdirSync(migrationsDir).find((name) =>
+      name.endsWith("_custom_domains.sql"),
+    );
+    assert.ok(customDomainsMigration, "expected _custom_domains.sql migration on disk");
     for (const file of [
       "0027_landing_page_builder.sql",
       // A landing page may take over its product's page (A21); without this
@@ -110,6 +115,8 @@ class SqliteD1Database {
       // Native Astro pages are recorded in the same table (A-133).
       "0047_native_landing_pages.sql",
       "0055_typed_landing_sections.sql",
+      // Custom domain binding column on landing_pages (A48, REQ-288).
+      customDomainsMigration,
     ]) {
       this.#database.exec(
         readFileSync(

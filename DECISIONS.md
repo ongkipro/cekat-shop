@@ -1,6 +1,6 @@
 # Architecture Decision Record — AdsBookCMS
 
-> Verified against disk: 2026-11-10 @ `700bc21` (ADR-035 leads kept 14 days, ADR-036 COD Purchase is sent at checkout; earlier ADRs retain their recorded evidence)
+> Verified against disk: 2026-12-18 @ `91774f6` (ADR-037 WIB daily lead cap query, ADR-038 lp_only custom domains inside single-install D1, ADR-039 orthogonal CS closing status; earlier ADRs retain their recorded evidence)
 
 Append-only. One decision per entry. A decision is recorded here only when it constrains future work; implementation detail belongs in `ARCHITECTURE.md`, remaining work in `UNIMPLEMENTED_SPECS.md`.
 
@@ -1356,3 +1356,95 @@ without a Purchase.
 the WhatsApp hand-off and in-app browsers cannot lose it. A cancelled order is
 still reported, as it always was at submit; the order count on Meta is the
 order count, not the delivered count.
+
+## ADR-037 — Real-time WIB count over `orders` for CS daily lead caps
+
+**Date:** 2026-12-18 · **Status:** Accepted.
+PRD A48 (`REQ-285`).
+
+**Context.** CS WhatsApp numbers need a daily lead cap (WIB, `UTC+7`) so new or
+warming numbers are not flooded during ad scale. A mutable daily counter table
+introduces midnight-reset cron drift and out-of-sync counts after retries or
+lead conversions. Two concurrent checkouts hitting the exact cap boundary can
+cause an off-by-one (`50` → `51`), whereas serializing checkouts behind a
+reservation lock risks blocking paid traffic.
+
+**Decision.** Compute each candidate slot's WIB daily count directly from
+`orders` in one grouped query over the candidate pool inside
+`src/lib/order-persistence.ts`:
+`WHERE assigned_whatsapp_id IN (...) AND shipping_status <> 'abandoned' AND created_at >= ? GROUP BY assigned_whatsapp_id`,
+where `?` is the UTC ISO start of the current Asia/Jakarta day computed via
+`src/lib/insights-period.ts`, backed by composite index
+`orders_assigned_wa_created_idx (assigned_whatsapp_id, created_at)`.
+Abandoned leads do **not** consume daily quota (`shipping_status <> 'abandoned'`)
+and keep their initial `assigned_whatsapp_id` on conversion. Off-by-one races
+at the cap are explicitly accepted because overflow is fail-open (never blocks
+checkout).
+
+**Consequences.** Zero counter-reset cron or drift; one cheap indexed range
+scan per checkout (at most 30 numbers, `WHATSAPP_NUMBERS_MAX = 30`). Never
+replace the bound UTC `created_at >= ?` range with an unindexed
+`date(created_at, '+7 hours') = ?` predicate (`AUD-M6`).
+
+## ADR-038 — Anti-Spy `lp_only` custom domains inside a single-install D1
+
+**Date:** 2026-12-18 · **Status:** Accepted.
+PRD A48 (`REQ-288`, `REQ-289`, `REQ-290`).
+
+**Context.** Running 26+ landing pages on a single domain lets competitors who
+find one ad browse `/`, `/produk`, `/sitemap.xml`, and `/robots.txt` to inspect
+every active product. Shared-DB multi-tenant SaaS violates ADR-026
+(`1 install = 1 Worker = 1 D1`) and risks cross-merchant data bleed.
+
+**Decision.** Store optional `custom_domains` rows inside the single store's D1
+and link CMS landing pages via `landing_pages.custom_domain_id`. Enforce four
+structural rules:
+1. **Zero-D1 short-circuit on the primary host:** `src/middleware.ts` never
+   queries `custom_domains` when `url.hostname` is the canonical primary host,
+   localhost, a bare IP, or `*.workers.dev`. Non-canonical lookups are cached
+   briefly and invalidated on admin writes.
+2. **Allowlist routing on `lp_only` hosts:** only explicitly allowed LP routes,
+   `/payment`, `/thanks`, static assets, and public checkout APIs answer on an
+   `lp_only` host. Every other route (including `/admin/*`, `/hello`, `/produk`,
+   `/sitemap.xml`, `/robots.txt`, `/feed/*`, and unassigned slugs) returns `404`
+   with `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow`.
+3. **Tenant origin rewrite & CRM link allowlist:** on a matched custom domain,
+   middleware sets `context.locals.tenant = { ...tenant, siteUrl: url.origin }`
+   so canonical, `og:url`, and JSON-LD never leak the primary domain. Admin CRM
+   buyer links (`order_details_link`, `epayment_link`) resolve their origin from
+   `orders.source_host` only when it matches an active `custom_domains` row.
+4. **Install-side DNS/hostname attachment & single Pixel:** attaching custom
+   hostnames to the Cloudflare Worker (Worker Custom Domains or Cloudflare for
+   SaaS) stays an install-repo / Cloudflare step; product `wrangler.jsonc` keeps
+   all-zero ids and zero routes. Per-domain Meta Pixel overrides are deferred
+   until `capi_event_outbox` stores per-row pixel credentials so Browser+CAPI
+   `event_id` deduplication remains intact.
+
+**Consequences.** Zero changes to single-tenant `stores` queries; zero added D1
+latency on primary-domain traffic; 120-second `EDGE_CACHE_SECONDS` tail when an
+LP is detached from a custom domain.
+
+## ADR-039 — Orthogonal CS closing state, derived at read time
+
+**Date:** 2026-12-18 · **Status:** Accepted.
+PRD A48 (`REQ-282`).
+
+**Context.** CS operators need a `Closing` tag and filter for COD orders
+confirmed over WhatsApp without mutating `payment_status` or `shipping_status`
+(which govern `order-lifecycle.ts`, Mengantar dispatch eligibility, void
+markers, and Meta CAPI paid-state Purchase gates). `orders.confirmed_at`
+(`0015`) is already written by dispatch and abandoned-lead conversion and must
+keep that meaning.
+
+**Decision.** Add two columns to `orders`: `cs_closing_status` (`open` |
+`closed` | `lost`, nullable) and `cs_closed_at`. Only the explicit CS closing
+action endpoint writes `cs_closing_status`; neither `order-lifecycle.ts` nor
+`mengantar-dispatch.ts` writes it. Effective closing status is derived at read
+time via SQL `CASE` (void/cancelled → never closed; paid or shipped/delivered →
+`closed`; else `COALESCE(cs_closing_status, 'open')`). Operator identity for CS
+actions remains in `order_follow_ups.updated_by`.
+
+**Consequences.** Orthogonality is provable structurally (zero writes to
+`cs_closing_status` outside the CS endpoint), Meta CAPI Purchase gates remain
+untouched, and paid/dispatched orders automatically show as `Closing` without
+coupling dispatch to CS state.

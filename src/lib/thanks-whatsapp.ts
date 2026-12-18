@@ -9,6 +9,8 @@
  * 1.5.x, and that buyer is exactly the one CS must confirm on WhatsApp.
  */
 
+import { normalizePhone } from "./validation.ts";
+
 export type ThanksWhatsappOrder = {
   storeName: string;
   orderNumber: string;
@@ -54,7 +56,7 @@ export function buildThanksWhatsappMessage(order: ThanksWhatsappOrder): string {
 
 /** `wa.me` link for an Indonesian number, or null when the number is unusable. */
 export function thanksWhatsappUrl(phone: string, message: string): string | null {
-  const digits = String(phone || "").replace(/\D/g, "").replace(/^0/, "62");
+  const digits = normalizePhone(String(phone || ""));
   if (!/^62\d{8,13}$/.test(digits)) return null;
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }

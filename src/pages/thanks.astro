@@ -19,7 +19,18 @@ if (
 ) return Astro.redirect('/thanks', 303);
 Astro.response.headers.set('Cache-Control', 'no-store');
 
-const products = await getStorefrontProducts(Astro.locals);
+const allProducts = await getStorefrontProducts(Astro.locals);
+// Anti-Spy isolation (REQ-289, ADR-038, B3): on `lp_only` custom domains,
+// never serialize the entire store's product catalog into `/thanks` SSR HTML.
+// Restrict to products referenced by active LPs assigned to this custom domain.
+const lpOnlyDomain = Astro.locals.customDomain?.mode === 'lp_only' ? Astro.locals.customDomain : null;
+const products = lpOnlyDomain
+  ? allProducts.filter(
+      (item) =>
+        lpOnlyDomain.allowedProductIds.has(String(item.catalogId)) ||
+        lpOnlyDomain.allowedProductIds.has(String(item.productId)),
+    )
+  : allProducts;
 const { phones: csPhones, autoRedirect: thanksWhatsappRedirect } = await getThanksWhatsappSettings(Astro.locals);
 // This store's own logo. It used to be a hardcoded `/images/logo.webp` — the
 // demo store's wordmark — so every install's confirmation page carried another
@@ -810,10 +821,14 @@ const productCatalog = products.map((item) => ({
     // (src/lib/thanks-whatsapp.ts) and, when the store enabled it, hands a COD
     // buyer over once the Purchase has gone out.
     const wa = document.getElementById('wa-confirm');
-    // Every active support number; the module script picks one per order
-    // (PRD A35, pickThanksWhatsapp).
-    if (csPhones.length) {
+    // Every active support number; the module script prefers the server-assigned
+    // CS phone from `/api/order-status` (or sessionStorage hint) and falls back
+    // to `pickThanksWhatsapp` (PRD A35 / A48 REQ-286).
+    const initialAssignedPhone =
+      activeState?.assigned_whatsapp_phone || activeState?.order?.assigned_whatsapp_phone || '';
+    if (csPhones.length || initialAssignedPhone) {
       wa.dataset.phones = JSON.stringify(csPhones);
+      if (initialAssignedPhone) wa.dataset.assignedPhone = String(initialAssignedPhone);
       wa.dataset.orderNumber = orderId;
       wa.dataset.customerName = activeState?.name || '';
       wa.dataset.productName = productName || '';
@@ -827,7 +842,7 @@ const productCatalog = products.map((item) => ({
 
     document.getElementById('thanks-shell').hidden = false;
 
-    if (!leadOnly && orderPk && statusToken) {
+    if (orderPk && statusToken) {
       fetch('/api/order-status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -837,13 +852,27 @@ const productCatalog = products.map((item) => ({
         .then(async (res) => {
           const data = await res.json().catch(() => ({}));
           if (!res.ok || data?.success === false) return;
-          // Only when it says something the step title does not already say.
-          const paymentNow = data?.payment_status ? paymentWords(data.payment_status) : '';
-          if (paymentNow && !isCod && paymentNow !== document.getElementById('step-two-title').textContent)
-            document.getElementById('step-two-copy').textContent = `Status pembayaran: ${paymentNow}`;
-          if (data?.status)
-            document.getElementById('step-three-copy').textContent =
-              `Status pesanan: ${orderWords(data.status)}`;
+          if (!leadOnly) {
+            // Only when it says something the step title does not already say.
+            const paymentNow = data?.payment_status ? paymentWords(data.payment_status) : '';
+            if (paymentNow && !isCod && paymentNow !== document.getElementById('step-two-title').textContent)
+              document.getElementById('step-two-copy').textContent = `Status pembayaran: ${paymentNow}`;
+            if (data?.status)
+              document.getElementById('step-three-copy').textContent =
+                `Status pesanan: ${orderWords(data.status)}`;
+          }
+          // REQ-286: server-assigned CS WhatsApp number from `/api/order-status`
+          // wins over sessionStorage and fallback rotation (works for both
+          // full-form and middle-form COD orders, even with empty sessionStorage,
+          // while keeping SSR /thanks HTML visitor-agnostic).
+          if (data?.assigned_whatsapp_phone) {
+            wa.dataset.assignedPhone = String(data.assigned_whatsapp_phone);
+            window.dispatchEvent(
+              new CustomEvent('adsbook:assigned-wa', {
+                detail: { phone: String(data.assigned_whatsapp_phone) },
+              }),
+            );
+          }
 
           // A buyer who arrived on the fragment locator alone — a lost tab, or
           // a `sessionStorage` write that never landed — has no local copy of
@@ -900,7 +929,7 @@ const productCatalog = products.map((item) => ({
     } from '../lib/thanks-whatsapp';
 
     const wa = document.getElementById('wa-confirm') as HTMLAnchorElement | null;
-    if (wa?.dataset.phones) {
+    if (wa && (wa.dataset.phones || wa.dataset.assignedPhone)) {
       const d = wa.dataset;
       let phones: string[] = [];
       try {
@@ -908,22 +937,37 @@ const productCatalog = products.map((item) => ({
       } catch {
         phones = [];
       }
-      // One fixed number per order: a reload keeps the buyer with the same agent.
-      const phone = pickThanksWhatsapp(phones, d.orderNumber || '');
-      if (phone) d.phone = phone;
-      const url = thanksWhatsappUrl(
-        phone || '',
-        buildThanksWhatsappMessage({
-          storeName: d.storeName || '',
-          orderNumber: d.orderNumber || '',
-          customerName: d.customerName || '',
-          productName: d.productName || '',
-          variantLabel: d.variantLabel || '',
-          quantity: Number(d.quantity) || 1,
-        }),
-      );
-      if (url) wa.href = url;
-      else wa.hidden = true;
+      const message = buildThanksWhatsappMessage({
+        storeName: d.storeName || '',
+        orderNumber: d.orderNumber || '',
+        customerName: d.customerName || '',
+        productName: d.productName || '',
+        variantLabel: d.variantLabel || '',
+        quantity: Number(d.quantity) || 1,
+      });
+      const resolveUrl = (preferredPhone?: string | null) => {
+        const chosen =
+          (preferredPhone && thanksWhatsappUrl(preferredPhone, message) ? preferredPhone : null) ||
+          pickThanksWhatsapp(phones, d.orderNumber || '');
+        if (chosen) d.phone = chosen;
+        return thanksWhatsappUrl(chosen || '', message);
+      };
+      let currentUrl = resolveUrl(d.assignedPhone);
+      if (currentUrl) {
+        wa.href = currentUrl;
+        wa.hidden = false;
+      } else {
+        wa.hidden = true;
+      }
+      window.addEventListener('adsbook:assigned-wa', (event: Event) => {
+        const assigned = (event as CustomEvent<{ phone?: string }>).detail?.phone;
+        const nextUrl = resolveUrl(assigned);
+        if (nextUrl) {
+          currentUrl = nextUrl;
+          wa.href = nextUrl;
+          wa.hidden = false;
+        }
+      });
 
       if (
         shouldAutoRedirectToWhatsapp({
@@ -931,7 +975,7 @@ const productCatalog = products.map((item) => ({
           paymentMethod: d.paymentMethod || '',
           leadOnly: d.leadOnly === '1',
           orderNumber: d.orderNumber || '',
-          url,
+          url: currentUrl,
         })
       ) {
         // Leave only after the Purchase is out: the tracker signals when it has
@@ -943,7 +987,7 @@ const productCatalog = products.map((item) => ({
         let cancelled = false;
         let timer = 0;
         const go = () => {
-          if (!cancelled) window.location.assign(url as string);
+          if (!cancelled && currentUrl) window.location.assign(currentUrl);
         };
         const schedule = (delay: number) => {
           window.clearTimeout(timer);

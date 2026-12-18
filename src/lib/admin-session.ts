@@ -20,6 +20,7 @@ import {
 } from './auth.ts';
 
 export type ActiveAdminSession = {
+  credentialId: number;
   username: string;
   role: AdminRole;
   mustChangePassword: boolean;
@@ -30,6 +31,7 @@ type StoredSessionRow = {
   role: string;
   must_change_password: number;
   credential_updated_at: string;
+  credential_id: number | null;
   current_updated_at: string | null;
   current_role: string | null;
 };
@@ -76,7 +78,7 @@ export async function readActiveAdminSession(
   const row = await database
     .prepare(
       `SELECT s.username, s.role, s.must_change_password, s.credential_updated_at,
-              c.updated_at AS current_updated_at, c.role AS current_role
+              c.id AS credential_id, c.updated_at AS current_updated_at, c.role AS current_role
          FROM admin_sessions s
          LEFT JOIN admin_credentials c ON c.username = s.username
         WHERE s.jti = ? AND s.expires_at > ?
@@ -86,7 +88,11 @@ export async function readActiveAdminSession(
     .first<StoredSessionRow>();
   if (!row) return null;
   if (row.username !== session.username || row.role !== session.role) return null;
+  const credentialId = Number(row.credential_id);
   if (
+    row.credential_id === null ||
+    !Number.isInteger(credentialId) ||
+    credentialId < 1 ||
     row.current_updated_at === null ||
     row.current_updated_at !== row.credential_updated_at ||
     row.current_role !== session.role
@@ -94,6 +100,7 @@ export async function readActiveAdminSession(
     return null;
   }
   return {
+    credentialId,
     username: row.username,
     role: session.role,
     mustChangePassword: row.must_change_password === 1,

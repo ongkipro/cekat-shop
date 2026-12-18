@@ -18,6 +18,10 @@ const buttonCva = cva(
     destructive:
      "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
     link: "text-primary underline-offset-4 hover:underline",
+    waTodo:
+     "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900",
+    waDone:
+     "border-emerald-700 bg-emerald-700 text-white hover:bg-emerald-800 hover:text-white",
    },
    size: {
     default:

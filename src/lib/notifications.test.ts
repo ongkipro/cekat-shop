@@ -80,17 +80,25 @@ class NotificationDatabase {
         id INTEGER PRIMARY KEY,
         store_id INTEGER NOT NULL,
         order_number TEXT NOT NULL,
-        shipping_status TEXT NOT NULL
+        shipping_status TEXT NOT NULL,
+        assigned_cs_id INTEGER,
+        assigned_whatsapp_id INTEGER
       );
       CREATE TABLE admin_credentials (
         id INTEGER PRIMARY KEY,
         username TEXT NOT NULL UNIQUE,
         updated_at TEXT NOT NULL
       );
+      CREATE TABLE whatsapp_numbers (
+        id INTEGER PRIMARY KEY,
+        admin_credential_id INTEGER
+      );
       INSERT INTO stores VALUES (1);
-      INSERT INTO orders VALUES (5, 1, 'INV-10005', 'pending');
-      INSERT INTO orders VALUES (6, 1, 'ABN-10006', 'abandoned');
+      INSERT INTO orders VALUES (5, 1, 'INV-10005', 'pending', NULL, NULL);
+      INSERT INTO orders VALUES (6, 1, 'ABN-10006', 'abandoned', NULL, NULL);
       INSERT INTO admin_credentials VALUES (1, 'owner.one', '2026-01-01T00:00:00.000Z');
+      INSERT INTO admin_credentials VALUES (2, 'cs.one', '2026-01-01T00:00:00.000Z');
+      INSERT INTO admin_credentials VALUES (3, 'cs.two', '2026-01-01T00:00:00.000Z');
     `);
     for (const migration of [
       "0045_operator_notifications.sql",
@@ -447,4 +455,32 @@ test("a fresh notification is never pruned", async () => {
   const database = new NotificationDatabase();
   await recordNotification(asD1(database), orderInput());
   assert.equal(await purgeExpiredNotifications(asD1(database), new Date()), 0);
+});
+
+test("REQ-287: restricted CS notifications exclude orders assigned to another CS", async () => {
+  const database = new NotificationDatabase();
+  database.sqlite.exec(`
+    INSERT INTO whatsapp_numbers (id, admin_credential_id) VALUES (10, 2), (20, 3);
+    INSERT INTO orders VALUES (7, 1, 'INV-CS1', 'pending', 2, 10);
+    INSERT INTO orders VALUES (8, 1, 'INV-CS2', 'pending', 3, 20);
+  `);
+  await recordNotification(asD1(database), orderInput({ orderId: 5, orderNumber: "INV-10005" }));
+  await recordNotification(asD1(database), orderInput({ orderId: 7, orderNumber: "INV-CS1" }));
+  await recordNotification(asD1(database), orderInput({ orderId: 8, orderNumber: "INV-CS2" }));
+
+  const res = await GET({
+    request: getRequest(),
+    locals: asLocals(database, "cs.one", "customer_service"),
+  } as never);
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as {
+    unread: number;
+    notifications: Array<{ order_number: string }>;
+  };
+  assert.equal(body.unread, 2);
+  assert.deepEqual(
+    body.notifications.map((row) => row.order_number),
+    ["INV-CS1", "INV-10005"],
+    "CS-1 sees own + unassigned orders, never CS-2's INV-CS2",
+  );
 });

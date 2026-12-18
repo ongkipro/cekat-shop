@@ -1,6 +1,6 @@
 # Tasks: AdsBookCMS
 
-> Verified against disk: 2026-11-02 @ `3f5027c` (A46 done; other sections retain their recorded evidence)
+> Verified against disk: 2026-12-18 @ `91774f6` (A48 planned and queued: Phase 0 + Modules A–C; other sections retain their recorded evidence)
 
 ## A21 — A landing page may become the product page
 
@@ -4499,3 +4499,46 @@ entry unless Paduka asks (these are fixes); product changes go through a PR to
 `main`, then the per-install merge and `npm run deploy` (RELEASE.md §7, merge
 rules in docs/FLEET.md; revenleather, numaskin and beranda-tani keep their own
 files); every deploy and remote D1 write is Paduka's to approve.
+
+## A48 — Operational CS, Lead-Capped Delegation & Anti-Spy Multi-Domain LP
+
+Accepted 2026-12-18 (`PRD.md` A48, `REQ-280..REQ-290`, `ADR-037..ADR-039`, after independent review `.handoff/PRD-PROPOSAL.review.md`). Scope: Phase 0 prerequisites + Modules A, B, C.
+
+### Phase 0 — Security, Session & Data Prerequisites
+
+- [x] **A-451** — Close unguarded bulk `POST` and `DELETE` on `/api/admin/orders` and add `credentialId` to `ActiveAdminSession` / `locals.admin`. **Done 2026-12-18.**
+  -> REQ: A48-P0.1, A48-P0.2 · deps: [] · Done when: `admin-session.test.ts` proves `credentialId` comes from the DB join (not JWT); `auth`/orders API tests prove unauthenticated bulk `POST`/`DELETE` fail (`401`) and `customer_service` cannot bulk-delete (`403`).
+- [x] **A-452** — Consolidate Indonesian phone normalization onto `normalizePhone` (`src/lib/validation.ts`), closing `AUD-M12`. **Done 2026-12-18.**
+  -> REQ: A48-P0.3, AUD-M12 · deps: [] · Done when: `normalizeWhatsappPhone` and `thanksWhatsappUrl` delegate to `normalizePhone` and tests pass for `0062`, `+62`, `62`, and `08`.
+- [x] **A-453** — Add migration `0080_orders_source_host.sql` (`orders.source_host` + index) and capture request host at checkout (`submit-order`, `submit-middle-order`, `record-abandoned-order`, `/api/v1/checkout`). **Done 2026-12-18.**
+  -> REQ: A48-P0.4, REQ-290 · deps: [] · Done when: migration `0080` applies cleanly on fresh D1, `schemaVersion` matches, and order persistence tests verify normalized `source_host` storage.
+
+### Phase 1 — Module A: Order CRM UX & Closing Tags
+
+- [x] **A-454** — Flip WA CRM chip variants (`waTodo` white / `waDone` emerald-700 >= 4.5:1) via shadcn `Button` primitive in `src/components/ui/button.tsx` and update `CrmActionGroup.tsx`. **Done 2026-12-18.**
+  -> REQ: REQ-280 · deps: [] · Done when: `admin-controls.test.ts` passes, no inline colour classes on chips, and real browser check confirms white=todo and emerald-700=done with `(selesai)` sr-only text.
+- [x] **A-455** — Add migration `0081_order_cs_closing.sql` (`cs_closing_status`, `cs_closed_at`, `order_follow_ups(order_id, completed)` index), derived `Belum FU`/`Sudah FU` + `Closing` filters and badges in `/api/admin/orders`, `/api/admin/orders/[id]` (`action: 'set-cs-closing'`), `OrdersTable.tsx`, and `OrderDetail.tsx`. **Done 2026-12-18.**
+  -> REQ: REQ-281, REQ-282, ADR-039 · deps: [A-453] · Done when: tests prove corrected `completed = 0` row still reads `Belum FU`, `set-cs-closing` does not alter `payment_status`/`shipping_status`, paid/dispatched reads `closed` without dispatch writes, and browser check verifies badges/filters/toggles.
+
+### Phase 2 — Module B: Per-Product CS Delegation, WIB Quota & CS Analytics
+
+- [x] **A-456** — Add migration `0082_cs_delegation_and_quota.sql` (`whatsapp_numbers` CS/quota/backup cols, `product_cs_assignments`, `orders` CS assignment cols + indexes) and raise `WHATSAPP_NUMBERS_MAX` to 30. **Done 2026-12-18.**
+  -> REQ: REQ-283, REQ-284 · deps: [A-455] · Done when: migration `0082` applies cleanly, `whatsapp-numbers.test.ts` proves 30-number cap + `admin_credential_id`/`daily_lead_limit`/`is_backup` CRUD, and `/admin/settings/whatsapp` + `/admin/products` UI manage links/quotas/per-product pools.
+- [x] **A-457** — Implement WIB daily lead-capped CS assignment in `src/lib/cs-assignment.ts` wired into `src/lib/order-persistence.ts` (never blocking checkout; abandoned leads skip quota burn and preserve assignment on conversion). **Done 2026-12-18.**
+  -> REQ: REQ-284, REQ-285, ADR-037 · deps: [A-456] · Done when: unit + D1 tests prove product pool routing, multi-item first-product fallback, WIB daily quota excluding abandoned rows, backup fallback, fail-open overflow (`cs_assignment_overflow = 1`), preserved assignment on lead conversion, and indexed query plan (`EXPLAIN QUERY PLAN` uses `orders_assigned_wa_created_idx`).
+- [x] **A-458** — Expose `assigned_whatsapp_phone` in `/api/order-status`, `/api/submit-order`, and `/api/submit-middle-order`, persist into `thanks_state` (`form-middle.ts`, `form-hybrid.ts`), and wire `/thanks` to prefer server-returned phone over `pickThanksWhatsapp`. **Done 2026-12-18.**
+  -> REQ: REQ-286 · deps: [A-457] · Done when: tests prove `/api/order-status` returns `assigned_whatsapp_phone` and `/thanks` uses it for both full-form and middle-form COD orders (even with empty `sessionStorage`) while keeping SSR HTML visitor-agnostic.
+- [x] **A-459** — Implement unified CS scoping (`src/lib/cs-scope.ts`, fail-closed on D1 error) across all order/abandoned/follow-up/export/shipping/notification endpoints (assigned + unassigned visible to CS; unlinked-CS fallback + banner; `owner`/`admin` CS filter & reassignment; overflow banner) and add per-CS closing analytics panel in `/admin/analytics/cs` (`/api/admin/insights/cs`). **Done 2026-12-18.**
+  -> REQ: REQ-287 · deps: [A-451, A-457] · Done when: negative authorization tests cover every verb (`GET`, `POST`, `PATCH`, `PUT`, `DELETE`) across orders, follow-ups, abandoned leads, shipping, and notifications returning `404`/`403` for out-of-scope CS orders while allowing unassigned orders; analytics tests prove per-CS metrics + today's WIB quota usage.
+
+### Phase 3 — Module C: Anti-Spy Multi-Domain LP (`lp_only`)
+
+- [x] **A-460** — Add migration `0083_custom_domains.sql` (`custom_domains` table + `landing_pages.custom_domain_id`), domain management service (`src/lib/custom-domains.ts`), `/api/admin/settings/domains`, `/admin/settings/domains` (`owner`/`admin` registered in `auth.ts`), and LP editor domain selector + live URL display. **Done 2026-12-18.**
+  -> REQ: REQ-288, ADR-038 · deps: [A-456] · Done when: CRUD tests + route-map + auth tests pass, and `/admin/landing-pages` renders assigned custom domain URLs.
+- [x] **A-461** — Implement allowlist `lp_only` host isolation (fail-closed on inactive/error), zero-D1 canonical-host short-circuit, `locals.tenant.siteUrl` override, `/thanks` & `/api/form-config` domain-product catalog isolation, internal per-isolate root-LP token, and allowlisted `orders.source_host` buyer CRM link origin. **Done 2026-12-18.**
+  -> REQ: REQ-289, REQ-290, ADR-038 · deps: [A-453, A-460] · Done when: middleware + integration tests + live `workerd` HTTPS verification prove zero D1 calls on primary host, `404` + `no-store` + `noindex, nofollow` for `/`, `/produk`, `/sitemap.xml`, `/robots.txt`, `/hello`, `/admin/*`, `/api/admin/*`, and unassigned slugs (plus inactive domain fail-closed), `200` + custom-domain canonical on assigned LP, isolated `/thanks` & `/api/form-config` products, and allowlisted `source_host` in CRM links.
+
+### Final Verification
+
+- [x] **A-462** — Regenerate route map (`npm run route-map` → 147 routes), run full `npm run check && npm test && npm run build`, independent diff review (R3 strict lane), and real-browser QA (`ui-validation`) across `/admin/orders`, `/admin/orders/[invoice]`, `/admin/settings/whatsapp`, `/admin/products/edit`, `/admin/analytics/cs`, `/admin/settings/domains`, `/admin/landing-pages`, and live `workerd` `lp_only` host isolation. **Done 2026-12-18.**
+  -> REQ: REQ-280..REQ-290 · deps: [A-451..A-461] · Evidence: `astro check && tsc --noEmit` 602 files 0 errors/warnings/hints; `npm test` 1219 pass / 0 fail / 1 skipped; `npm run build` complete (zero `cloudflare:workers` in `dist/client/`, zero `cekat.shop` in `src/`); R3 independent security review closed all 3 blockers + 4 important + 5 minor items; Playwright desktop `1366px` + mobile `390px` 0 console errors & 0 horizontal overflow; live `workerd` HTTPS Anti-Spy verified.

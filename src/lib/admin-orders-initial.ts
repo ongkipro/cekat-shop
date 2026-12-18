@@ -16,6 +16,9 @@ export type OrderListFilters = {
   dateSelection: ReturnType<typeof adminDateSelectionFromQuery>;
   sourceFilter: string;
   sourceSlugFilter: string;
+  followUpFilter?: string;
+  csClosingFilter?: string;
+  assignedCsFilter?: string;
 };
 
 /** The filters a deep link opens the list under. */
@@ -27,6 +30,9 @@ export function initialOrderListFilters(pageQuery: URLSearchParams): OrderListFi
     dateSelection: adminDateSelectionFromQuery(pageQuery),
     sourceFilter: "all",
     sourceSlugFilter: pageQuery.get("source_slug") || "all",
+    followUpFilter: pageQuery.get("follow_up") || "all",
+    csClosingFilter: pageQuery.get("cs_closing") || "all",
+    assignedCsFilter: pageQuery.get("assigned_whatsapp_id") || "all",
   };
 }
 
@@ -46,6 +52,11 @@ export function orderListQuery(filters: OrderListFilters, page: number, withSour
   }
   if (filters.sourceFilter !== "all") query.set("source", filters.sourceFilter);
   if (filters.sourceSlugFilter !== "all") query.set("source_slug", filters.sourceSlugFilter);
+  if (filters.followUpFilter && filters.followUpFilter !== "all") query.set("follow_up", filters.followUpFilter);
+  if (filters.csClosingFilter && filters.csClosingFilter !== "all") query.set("cs_closing", filters.csClosingFilter);
+  if (filters.assignedCsFilter && filters.assignedCsFilter !== "all") {
+    query.set("assigned_whatsapp_id", filters.assignedCsFilter);
+  }
   if (withSourceOptions) query.set("source_options", "1");
   return query;
 }

@@ -101,6 +101,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
         request.headers.get('referer'),
         new URL(request.url),
       ),
+      sourceHost: new URL(request.url).hostname,
       // Captured now, from the buyer's own request: if CS converts this lead,
       // its Purchase is sent from the operator's request (audit F-5).
       metaRequestContext: serializeMetaOrderContext(captureMetaOrderContext(request)),

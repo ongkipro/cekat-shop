@@ -46,6 +46,9 @@ type LandingPageRow = {
   /** 1 when this page serves `/produk/<product-slug>` instead of its own slug. */
   is_product_page?: number | boolean;
   product_slug?: string | null;
+  custom_domain_id?: number | null;
+  custom_domain_hostname?: string | null;
+  custom_domain_mode?: "lp_only" | "full_store" | null;
   /** The page's own first image, else its product's photo (landingThumbnail). */
   thumbnail?: string | null;
   created_at: string;
@@ -231,15 +234,24 @@ export default function LandingPageCatalog() {
     return page.product_slug ? `/produk/${page.product_slug}` : null;
   }
 
-  function handleCopyLink(page: LandingPageRow) {
+  function publicUrlOf(page: LandingPageRow): string | null {
+    if (page.custom_domain_hostname) {
+      return `https://${page.custom_domain_hostname}/${page.slug}`;
+    }
     const path = publicPathOf(page);
-    if (!path) {
+    if (!path) return null;
+    return `${window.location.origin}${path}`;
+  }
+
+  function handleCopyLink(page: LandingPageRow) {
+    const fullUrl = publicUrlOf(page);
+    if (!fullUrl) {
       toast.error(
         "URL produk untuk halaman ini belum bisa dibaca. Muat ulang daftar dulu.",
       );
       return;
     }
-    navigator.clipboard.writeText(`${window.location.origin}${path}`);
+    navigator.clipboard.writeText(fullUrl);
     setCopiedSlug(page.slug);
     toast.success("URL Landing Page disalin ke clipboard!");
     setTimeout(() => setCopiedSlug(null), 2000);
@@ -527,13 +539,16 @@ export default function LandingPageCatalog() {
                               : "bg-slate-100 text-slate-500"
                           )}
                           title={
-                            Number(page.is_product_page)
-                              ? `Aktif menggantikan PDP di /produk/${page.product_slug ?? page.slug}`
-                              : `/${page.slug}`
+                            page.custom_domain_hostname
+                              ? `https://${page.custom_domain_hostname}/${page.slug}`
+                              : Number(page.is_product_page)
+                                ? `Aktif menggantikan PDP di /produk/${page.product_slug ?? page.slug}`
+                                : `/${page.slug}`
                           }
                         >
-                          /{page.slug}
-                          {Number(page.is_product_page) && page.product_slug ? ` → /produk/${page.product_slug}` : ""}
+                          {page.custom_domain_hostname
+                            ? `https://${page.custom_domain_hostname}/${page.slug}`
+                            : `/${page.slug}${Number(page.is_product_page) && page.product_slug ? ` → /produk/${page.product_slug}` : ""}`}
                         </span>
                         <button
                           type="button"
@@ -741,13 +756,16 @@ export default function LandingPageCatalog() {
                                       : "bg-slate-100 text-slate-500"
                                   )}
                                   title={
-                                    Number(page.is_product_page)
-                                      ? `Aktif menggantikan PDP di /produk/${page.product_slug ?? page.slug}`
-                                      : `/${page.slug}`
+                                    page.custom_domain_hostname
+                                      ? `https://${page.custom_domain_hostname}/${page.slug}`
+                                      : Number(page.is_product_page)
+                                        ? `Aktif menggantikan PDP di /produk/${page.product_slug ?? page.slug}`
+                                        : `/${page.slug}`
                                   }
                                 >
-                                  /{page.slug}
-                                  {Number(page.is_product_page) && page.product_slug ? ` → /produk/${page.product_slug}` : ""}
+                                  {page.custom_domain_hostname
+                                    ? `https://${page.custom_domain_hostname}/${page.slug}`
+                                    : `/${page.slug}${Number(page.is_product_page) && page.product_slug ? ` → /produk/${page.product_slug}` : ""}`}
                                 </span>
                                 <button
                                   type="button"

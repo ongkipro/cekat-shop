@@ -11,6 +11,7 @@ import {
   CodeXml,
   CreditCard,
   FilePenLine,
+  Globe,
   LayoutDashboard,
   MessageCircle,
   Megaphone,
@@ -126,6 +127,7 @@ export const adminNavGroups: AdminNavGroup[] = [
           { href: "/admin/analytics/locations", label: "Lokasi" },
           { href: "/admin/analytics/times", label: "Waktu beli" },
           { href: "/admin/analytics/utm", label: "UTM" },
+          { href: "/admin/analytics/cs", label: "Performa CS" },
         ],
       },
       {
@@ -168,6 +170,7 @@ export const adminNavGroups: AdminNavGroup[] = [
         children: [
           { href: "/admin/settings/store", label: "Toko & CS", icon: ShoppingBag },
           { href: "/admin/settings/whatsapp", label: "Nomor WhatsApp", icon: MessageCircle },
+          { href: "/admin/settings/domains", label: "Custom Domain LP", icon: Globe },
           { href: "/admin/settings/developer", label: "Headless API", icon: CodeXml },
           { href: "/admin/settings/warehouse", label: "Gudang", icon: Warehouse },
           { href: "/admin/settings/crm", label: "Template CRM", icon: FilePenLine },

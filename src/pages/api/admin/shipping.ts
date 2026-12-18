@@ -17,6 +17,11 @@ import {
 } from "../../../lib/order-lifecycle";
 import type { AdminShippingStatus } from "../../../lib/order-lifecycle";
 import { shippingListFilter } from "../../../lib/order-list-filter.ts";
+import {
+  assertOrdersInCsScope,
+  csOrderScopePredicate,
+  resolveCsScope,
+} from "../../../lib/cs-scope.ts";
 
 export const prerender = false;
 
@@ -107,8 +112,15 @@ export const GET: APIRoute = async ({ locals, url }) => {
 
   try {
     const db = database as D1Database;
-    const dateClause = ` WHERE ${filter.conditions.join(" AND ")} `;
-    const dateParams = filter.params;
+    const csScope = await resolveCsScope(db, locals.admin);
+    const conditions = [...filter.conditions];
+    const dateParams = [...filter.params];
+    const scopePred = csOrderScopePredicate(csScope, "o.");
+    if (scopePred) {
+      conditions.push(scopePred.sql);
+      dateParams.push(...scopePred.params);
+    }
+    const dateClause = ` WHERE ${conditions.join(" AND ")} `;
 
     const [shipmentResult, pickupResult, warehouseResult] = await db.batch([
       db
@@ -229,6 +241,7 @@ export const PATCH: APIRoute = async ({ locals, request }) => {
 
   try {
     const db = database as D1Database;
+    const csScope = await resolveCsScope(db, locals.admin);
 
     if (body.action === "sync-provider") {
       let requestedIds: number[] | null = null;
@@ -251,8 +264,12 @@ export const PATCH: APIRoute = async ({ locals, request }) => {
             400,
           );
         }
+        if (csScope.restricted && !(await assertOrdersInCsScope(db, csScope, requestedIds))) {
+          return jsonError("Order tidak ditemukan.", 404);
+        }
       }
 
+      const unscopedPred = csOrderScopePredicate(csScope);
       const selected = requestedIds
         ? await db
             .prepare(
@@ -274,9 +291,11 @@ export const PATCH: APIRoute = async ({ locals, request }) => {
               WHERE provider_order_id IS NOT NULL
                 AND cnote_no IS NOT NULL
                 AND shipping_status IN ('processing', 'shipped')
+                ${unscopedPred ? `AND ${unscopedPred.sql}` : ""}
               ORDER BY id ASC
               LIMIT 50`,
             )
+            .bind(...(unscopedPred ? unscopedPred.params : []))
             .all<ProviderSyncOrderRow>();
       const rows = selected.results ?? [];
       const rowsById = new Map(rows.map((row) => [Number(row.id), row]));
@@ -458,6 +477,10 @@ export const PATCH: APIRoute = async ({ locals, request }) => {
         return jsonError("Status atau order tidak valid.", 400);
       }
 
+      if (csScope.restricted && !(await assertOrdersInCsScope(db, csScope, [orderId]))) {
+        return jsonError("Order tidak ditemukan.", 404);
+      }
+
       const current = (await db
         .prepare(
           `
@@ -554,6 +577,10 @@ export const POST: APIRoute = async ({ locals, request }) => {
 
   try {
     const db = database as D1Database;
+    const csScope = await resolveCsScope(db, locals.admin);
+    if (csScope.restricted && !(await assertOrdersInCsScope(db, csScope, orderIds))) {
+      return jsonError("Order tidak ditemukan.", 404);
+    }
     const warehouse = await db
       .prepare(
         `

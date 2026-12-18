@@ -1,5 +1,12 @@
 import { LEAD_FOLLOW_UP_STATUSES } from "./abandoned-lead.ts";
 import { ADMIN_CUSTOM_DATE_FILTER, isAdminDateFilter, parseAdminDateSelection } from "./admin-date-filter.ts";
+import {
+  effectiveCsClosingSql,
+  ORDER_CS_CLOSING_FILTERS,
+  ORDER_FOLLOW_UP_FILTERS,
+  orderFollowedUpSql,
+  orderVoidForCsSql,
+} from "./order-cs-state.ts";
 import { ADMIN_SHIPPING_STATUSES } from "./order-lifecycle.ts";
 import { sourceSlugPredicate } from "./source-slug.ts";
 
@@ -76,23 +83,49 @@ function periodPredicate(searchParams: URLSearchParams, column: string):
  * a single clause, so the two indices differ.
  */
 export function orderListFilter(searchParams: URLSearchParams):
-  | { ok: true; parts: string[]; params: unknown[]; statusPart: number; statusParam: number }
+  | {
+      ok: true;
+      parts: string[];
+      params: unknown[];
+      statusPart: number;
+      statusParam: number;
+      csPartIndices: number[];
+      csParamIndices: number[];
+    }
   | ListFilterError {
   const search = String(searchParams.get("search") || "").trim().slice(0, 120);
   const shippingStatus = String(searchParams.get("shipping_status") || "all").trim().toLowerCase();
   const paymentStatus = String(searchParams.get("payment_status") || "all").trim().toLowerCase();
   const sourceFilter = String(searchParams.get("source") || "all").trim().toLowerCase();
+  const followUpFilter = String(searchParams.get("follow_up") || "all").trim().toLowerCase();
+  const csClosingFilter = String(searchParams.get("cs_closing") || "all").trim().toLowerCase();
+  const assignedWaFilter = String(searchParams.get("assigned_whatsapp_id") || "all").trim().toLowerCase();
   if (!includes(ORDER_LIST_SHIPPING_FILTERS, shippingStatus)) {
     return { ok: false, status: 400, error: "Filter status pengiriman tidak valid." };
   }
   if (!includes(ORDER_LIST_PAYMENT_FILTERS, paymentStatus)) {
     return { ok: false, status: 400, error: "Filter status pembayaran tidak valid." };
   }
+  if (!includes(ORDER_FOLLOW_UP_FILTERS, followUpFilter)) {
+    return { ok: false, status: 400, error: "Filter follow-up CS tidak valid." };
+  }
+  if (!includes(ORDER_CS_CLOSING_FILTERS, csClosingFilter)) {
+    return { ok: false, status: 400, error: "Filter status closing CS tidak valid." };
+  }
+  if (
+    assignedWaFilter !== "all" &&
+    assignedWaFilter !== "unassigned" &&
+    !/^\d+$/.test(assignedWaFilter)
+  ) {
+    return { ok: false, status: 400, error: "Filter CS tidak valid." };
+  }
   const period = periodPredicate(searchParams, "created_at");
   if (!period.ok) return period;
 
   const parts: string[] = ["shipping_status <> 'abandoned'"];
   const params: unknown[] = [];
+  const csPartIndices: number[] = [];
+  const csParamIndices: number[] = [];
   if (search) {
     const term = `%${search}%`;
     parts.push("(customer_name LIKE ? OR customer_phone LIKE ? OR order_number LIKE ? OR cnote_no LIKE ?)");
@@ -134,7 +167,26 @@ export function orderListFilter(searchParams: URLSearchParams):
     // category went away.
     parts.push("(ad_click_ids IS NULL OR ad_click_ids = '' OR ad_click_ids = '{}' OR (ad_click_ids NOT LIKE '%fbclid%' AND ad_click_ids NOT LIKE '%gclid%' AND ad_click_ids NOT LIKE '%ttclid%' AND ad_click_ids NOT LIKE '%gbraid%' AND ad_click_ids NOT LIKE '%wbraid%'))");
   }
-  return { ok: true, parts, params, statusPart, statusParam };
+  if (followUpFilter === "unfollowed") {
+    csPartIndices.push(parts.length);
+    parts.push(`(NOT ${orderVoidForCsSql()} AND NOT ${orderFollowedUpSql()})`);
+  } else if (followUpFilter === "followed") {
+    csPartIndices.push(parts.length);
+    parts.push(`(NOT ${orderVoidForCsSql()} AND ${orderFollowedUpSql()})`);
+  }
+  if (csClosingFilter !== "all") {
+    csPartIndices.push(parts.length);
+    csParamIndices.push(params.length);
+    parts.push(`${effectiveCsClosingSql()} = ?`);
+    params.push(csClosingFilter);
+  }
+  if (assignedWaFilter === "unassigned") {
+    parts.push("(assigned_whatsapp_id IS NULL AND assigned_cs_id IS NULL)");
+  } else if (assignedWaFilter !== "all") {
+    parts.push("assigned_whatsapp_id = ?");
+    params.push(Number(assignedWaFilter));
+  }
+  return { ok: true, parts, params, statusPart, statusParam, csPartIndices, csParamIndices };
 }
 
 /**

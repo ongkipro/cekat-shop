@@ -30,6 +30,10 @@ const MIGRATION = readFileSync(
   migrationUrl("_whatsapp_numbers.sql"),
   "utf8",
 ).replace(/--> statement-breakpoint/g, "");
+const DELEGATION_MIGRATION = readFileSync(
+  migrationUrl("_cs_delegation_and_quota.sql"),
+  "utf8",
+).replace(/--> statement-breakpoint/g, "");
 
 class Statement {
   readonly sqlite: DatabaseSync;
@@ -61,9 +65,15 @@ class Statement {
 /** D1 over node:sqlite, with `batch` as one transaction like D1's. */
 function createDatabase(supportWhatsapp: string | null = "081234567890") {
   const sqlite = new DatabaseSync(":memory:");
-  sqlite.exec("CREATE TABLE stores (id INTEGER PRIMARY KEY, support_whatsapp TEXT)");
+  sqlite.exec(`
+    CREATE TABLE stores (id INTEGER PRIMARY KEY, support_whatsapp TEXT);
+    CREATE TABLE admin_credentials (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, role TEXT NOT NULL);
+    CREATE TABLE products (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL);
+    CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, shipping_status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT '2026-12-18T00:00:00.000Z');
+  `);
   sqlite.prepare("INSERT INTO stores (id, support_whatsapp) VALUES (1, ?)").run(supportWhatsapp);
   sqlite.exec(MIGRATION);
+  sqlite.exec(DELEGATION_MIGRATION);
   const database = {
     prepare: (sql: string) => new Statement(sqlite, sql),
     async batch(statements: Statement[]) {
@@ -93,10 +103,13 @@ async function rejectsWith(promise: Promise<unknown>, status: number, message: R
   });
 }
 
-test("a number is normalised to the wa.me form /thanks can open, or refused", () => {
+test("a number is normalised to the wa.me form /thanks can open, or refused (AUD-M12)", () => {
   assert.equal(normalizeWhatsappPhone("0812-3456-7890"), "6281234567890");
   assert.equal(normalizeWhatsappPhone("+62 812 3456 7890"), "6281234567890");
   assert.equal(normalizeWhatsappPhone("6281234567890"), "6281234567890");
+  assert.equal(normalizeWhatsappPhone("006281234567890"), "6281234567890");
+  assert.equal(normalizeWhatsappPhone("0062 812-3456-7890"), "6281234567890");
+  assert.equal(normalizeWhatsappPhone("62081234567890"), "6281234567890");
   assert.equal(normalizeWhatsappPhone("0812"), null, "too short");
   assert.equal(normalizeWhatsappPhone("+1 415 555 0100"), null, "not an Indonesian number");
   assert.equal(normalizeWhatsappPhone(""), null);
@@ -106,7 +119,17 @@ test("a number is normalised to the wa.me form /thanks can open, or refused", ()
 test("the migration seeds an upgrading store's number and skips one /thanks could not use", async () => {
   const seeded = createDatabase("0812 3456 7890");
   assert.deepEqual(await listWhatsappNumbers(seeded.database), [
-    { id: 1, label: "", phone: "6281234567890", is_active: true },
+    {
+      id: 1,
+      label: "",
+      phone: "6281234567890",
+      is_active: true,
+      admin_credential_id: null,
+      admin_username: null,
+      admin_role: null,
+      daily_lead_limit: 0,
+      is_backup: false,
+    },
   ]);
 
   for (const unusable of [null, "", "+1 415 555 0100", "0812"]) {
@@ -147,8 +170,9 @@ test("the last active number cannot be deactivated or removed", async () => {
   assert.equal((await listWhatsappNumbers(database)).length, 1);
 });
 
-test("duplicates, unusable numbers, long labels, an unknown id and an eleventh number are refused", async () => {
+test("duplicates, unusable numbers, long labels, an unknown id and a 31st number are refused", async () => {
   const { database } = createDatabase("081234567890");
+  assert.equal(WHATSAPP_NUMBERS_MAX, 30);
   await rejectsWith(addWhatsappNumber(database, { phone: "+62 812 3456 7890" }), 409, /sudah ada/);
   await rejectsWith(addWhatsappNumber(database, { phone: "12345" }), 422, /nomor Indonesia/);
   await rejectsWith(addWhatsappNumber(database, { phone: "089876543210", label: "x".repeat(61) }), 422, /Label/);
@@ -159,7 +183,7 @@ test("duplicates, unusable numbers, long labels, an unknown id and an eleventh n
     await addWhatsappNumber(database, { phone: `0811000000${String(index).padStart(2, "0")}` });
   }
   assert.equal((await listWhatsappNumbers(database)).length, WHATSAPP_NUMBERS_MAX);
-  await rejectsWith(addWhatsappNumber(database, { phone: "081199999999" }), 409, /Maksimal 10/);
+  await rejectsWith(addWhatsappNumber(database, { phone: "081199999999" }), 409, /Maksimal 30/);
   assert.equal((await listWhatsappNumbers(database)).length, WHATSAPP_NUMBERS_MAX);
 });
 

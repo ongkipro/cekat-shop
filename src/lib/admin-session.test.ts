@@ -19,7 +19,7 @@ type SessionRow = {
   credential_updated_at: string;
   expires_at: string;
 };
-type CredentialRow = { username: string; role: string; updated_at: string };
+type CredentialRow = { id: number; username: string; role: string; updated_at: string };
 
 /** The session table joined to the credential table, over two Maps. */
 function createDatabase(credentials: CredentialRow[]) {
@@ -42,6 +42,7 @@ function createDatabase(credentials: CredentialRow[]) {
           role: row.role,
           must_change_password: row.must_change_password,
           credential_updated_at: row.credential_updated_at,
+          credential_id: credential?.id ?? null,
           current_updated_at: credential?.updated_at ?? null,
           current_role: credential?.role ?? null,
         };
@@ -88,7 +89,7 @@ function createDatabase(credentials: CredentialRow[]) {
   return { database, sessions, creds };
 }
 
-const OWNER: CredentialRow = { username: 'owner', role: 'owner', updated_at: '2026-08-01T00:00:00.000Z' };
+const OWNER: CredentialRow = { id: 1, username: 'owner', role: 'owner', updated_at: '2026-08-01T00:00:00.000Z' };
 
 async function login(database: D1Database, credential = OWNER, mustChangePassword = false) {
   const { token, session } = await signJwt(
@@ -102,10 +103,12 @@ async function login(database: D1Database, credential = OWNER, mustChangePasswor
   return { token, session };
 }
 
-test('a stored session is active and carries the password-change flag', async () => {
+test('a stored session is active and carries credentialId and password-change flag from the DB join', async () => {
   const { database } = createDatabase([OWNER]);
   const { session } = await login(database, OWNER, true);
+  assert.equal('credentialId' in session, false, 'credentialId must not live in the JWT');
   assert.deepEqual(await readActiveAdminSession(database, session), {
+    credentialId: 1,
     username: 'owner',
     role: 'owner',
     mustChangePassword: true,
@@ -147,7 +150,7 @@ test('an expired row is inactive and is swept by the next login', async () => {
 });
 
 test('logout deletes one session; revocation deletes one operator or everyone', async () => {
-  const cs: CredentialRow = { username: 'cs', role: 'customer_service', updated_at: OWNER.updated_at };
+  const cs: CredentialRow = { id: 2, username: 'cs', role: 'customer_service', updated_at: OWNER.updated_at };
   const { database, sessions } = createDatabase([OWNER, cs]);
   const owner1 = await login(database);
   await login(database);

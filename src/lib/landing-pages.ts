@@ -12,6 +12,7 @@ import {
   nonCanonicalNativeSlugs,
   type NativeLandingPage,
 } from "./native-landing-pages.ts";
+import { invalidateCustomDomainCache } from "./custom-domains.ts";
 
 type D1Statement = ReturnType<D1Database["prepare"]>;
 export type LandingSectionType =
@@ -65,6 +66,9 @@ export type LandingPage = {
   source?: "cms" | "native";
   meta_title: string | null;
   meta_description: string | null;
+  custom_domain_id?: number | null;
+  custom_domain_hostname?: string | null;
+  custom_domain_mode?: "lp_only" | "full_store" | null;
   created_at: string;
   updated_at: string;
   sections: LandingSection[];
@@ -104,6 +108,7 @@ export type CreateLandingPageInput = {
   is_active?: boolean | number;
   meta_title?: string | null;
   meta_description?: string | null;
+  custom_domain_id?: number | null;
   sections?: LandingSectionInput[];
 };
 
@@ -172,7 +177,7 @@ type LocalsWithDatabase = {
 
 const PAGE_COLUMNS = `
   id, slug, title, product_id, is_active, is_product_page, source,
-  meta_title, meta_description, created_at, updated_at
+  meta_title, meta_description, custom_domain_id, created_at, updated_at
 `;
 
 const SECTION_COLUMNS = `
@@ -476,25 +481,45 @@ export async function listLandingPages(
     // Products table may be absent in isolated landing_page migration tests
   }
 
+  const domainMap = new Map<number, { hostname: string; mode: "lp_only" | "full_store" }>();
+  try {
+    const domainResult = await database
+      .prepare(`SELECT id, hostname, mode FROM custom_domains WHERE is_active = 1`)
+      .all<{ id: number; hostname: string; mode: string }>();
+    for (const dom of domainResult.results ?? []) {
+      domainMap.set(Number(dom.id), {
+        hostname: String(dom.hostname),
+        mode: dom.mode === "full_store" ? "full_store" : "lp_only",
+      });
+    }
+  } catch {
+    // custom_domains table may be absent in isolated pre-0083 migration tests
+  }
+
   const pages = attachSections(
     (pageResult?.results ?? []) as LandingPageRow[],
     (sectionResult?.results ?? []) as LandingSectionRow[],
   );
 
   return [
-    ...pages.map((page) => ({
-      ...page,
-      product_title: productMap.get(String(page.product_id)) || null,
-      product_slug: productSlugMap.get(String(page.product_id)) || null,
-      thumbnail: landingThumbnail({
-        sections: page.sections,
-        nativeImage:
-          page.source === "native"
-            ? nativeLandingPages.find((entry) => entry.slug === page.slug)?.image
-            : null,
-        productImage: productImageMap.get(String(page.product_id)),
-      }),
-    })),
+    ...pages.map((page) => {
+      const domain = page.custom_domain_id ? domainMap.get(Number(page.custom_domain_id)) : undefined;
+      return {
+        ...page,
+        product_title: productMap.get(String(page.product_id)) || null,
+        product_slug: productSlugMap.get(String(page.product_id)) || null,
+        custom_domain_hostname: domain?.hostname ?? null,
+        custom_domain_mode: domain?.mode ?? null,
+        thumbnail: landingThumbnail({
+          sections: page.sections,
+          nativeImage:
+            page.source === "native"
+              ? nativeLandingPages.find((entry) => entry.slug === page.slug)?.image
+              : null,
+          productImage: productImageMap.get(String(page.product_id)),
+        }),
+      };
+    }),
     ...staticLandingPages.map((page) => ({ ...page, sections: [] })),
   ];
 }
@@ -551,6 +576,26 @@ export async function createLandingPage(
     throw new LandingPageValidationError("Slug ini sudah dipakai landing page lain.", 409);
   }
 
+  let customDomainId: number | null = null;
+  if (
+    input.custom_domain_id !== undefined &&
+    input.custom_domain_id !== null &&
+    String(input.custom_domain_id).trim() !== ""
+  ) {
+    const parsedDomainId = Number(input.custom_domain_id);
+    if (!Number.isInteger(parsedDomainId) || parsedDomainId < 1) {
+      throw new LandingPageValidationError("Custom domain tidak valid.");
+    }
+    const existingDomain = await database
+      .prepare("SELECT id FROM custom_domains WHERE id = ? LIMIT 1")
+      .bind(parsedDomainId)
+      .first<{ id: number }>();
+    if (!existingDomain) {
+      throw new LandingPageValidationError("Custom domain tidak ditemukan.");
+    }
+    customDomainId = parsedDomainId;
+  }
+
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   const statements: D1Statement[] = [
@@ -558,8 +603,8 @@ export async function createLandingPage(
       .prepare(
         `INSERT INTO landing_pages (
            id, slug, title, product_id, is_active,
-           meta_title, meta_description, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           meta_title, meta_description, custom_domain_id, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         id,
@@ -569,6 +614,7 @@ export async function createLandingPage(
         normalizeActive(input.is_active),
         metaTitle,
         metaDescription,
+        customDomainId,
         now,
         now,
       ),
@@ -598,6 +644,7 @@ export async function createLandingPage(
   }
 
   await database.batch(statements);
+  invalidateCustomDomainCache();
   const created = await getLandingPageById(locals, id);
   if (!created) throw new Error("Landing page could not be loaded after creation");
   return created;
@@ -645,13 +692,34 @@ export async function updateLandingPage(
       : boundedText(input.meta_description, LANDING_META_DESCRIPTION_MAX, "Meta description");
   validateSections(input.sections);
 
+  let customDomainId: number | null =
+    existing.custom_domain_id == null ? null : Number(existing.custom_domain_id);
+  if (input.custom_domain_id !== undefined) {
+    if (input.custom_domain_id === null || input.custom_domain_id === ("" as unknown)) {
+      customDomainId = null;
+    } else {
+      const parsedDomainId = Number(input.custom_domain_id);
+      if (!Number.isInteger(parsedDomainId) || parsedDomainId < 1) {
+        throw new LandingPageValidationError("Custom domain tidak valid.");
+      }
+      const existingDomain = await database
+        .prepare("SELECT id FROM custom_domains WHERE id = ? LIMIT 1")
+        .bind(parsedDomainId)
+        .first<{ id: number }>();
+      if (!existingDomain) {
+        throw new LandingPageValidationError("Custom domain tidak ditemukan.");
+      }
+      customDomainId = parsedDomainId;
+    }
+  }
+
   const now = new Date().toISOString();
   const statements: D1Statement[] = [
     database
       .prepare(
         `UPDATE landing_pages
          SET slug = ?, title = ?, product_id = ?, is_active = ?,
-             meta_title = ?, meta_description = ?, updated_at = ?,
+             meta_title = ?, meta_description = ?, custom_domain_id = ?, updated_at = ?,
              is_product_page = CASE WHEN ? THEN 0 ELSE is_product_page END
          WHERE id = ?`,
       )
@@ -662,6 +730,7 @@ export async function updateLandingPage(
         normalizeActive(input.is_active, existing.is_active),
         metaTitle,
         metaDescription,
+        customDomainId,
         now,
         // A claim is a decision about one product's page. Moving the page to
         // another product must not carry it along: that silently took over the
@@ -703,6 +772,7 @@ export async function updateLandingPage(
   }
 
   await database.batch(statements);
+  invalidateCustomDomainCache();
   return getLandingPageById(locals, id);
 }
 
@@ -717,6 +787,7 @@ export async function deleteLandingPage(
     .prepare("DELETE FROM landing_pages WHERE id = ?")
     .bind(id)
     .run();
+  invalidateCustomDomainCache();
 
   return Number(result.meta?.changes ?? 0) > 0;
 }

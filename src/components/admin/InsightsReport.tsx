@@ -9,7 +9,7 @@ import { FilterBar, FilterField, FilterSelect, SearchInput } from './filter-bar'
 import { INSIGHTS_CHANNEL_OPTIONS, UTM_NONE_LABEL, insightsDateSelection, insightsInitialQuery, insightsMoney as money, insightsNumber as number, insightsOrderLink, insightsPercent as percent, sortInsightRows, withInsightsPeriod, type InsightsReport as Report } from '../../lib/insights-view';
 import { INSIGHTS_MAX_RANGE_DAYS } from '../../lib/insights-period';
 import { SOURCE_SLUG_NONE_FILTER, SOURCE_SLUG_NONE_LABEL } from '../../lib/source-slug';
-import type { landingRanking, trendSeries, productRanking, locationRanking, orderTimes, utmReport } from '../../lib/insights';
+import type { landingRanking, trendSeries, productRanking, locationRanking, orderTimes, utmReport, csPerformanceReport } from '../../lib/insights';
 
 type Landing = Awaited<ReturnType<typeof landingRanking>>['data'];
 type Trend = Awaited<ReturnType<typeof trendSeries>>['data'];
@@ -17,7 +17,8 @@ type Products = Awaited<ReturnType<typeof productRanking>>['data'];
 type Locations = Awaited<ReturnType<typeof locationRanking>>['data'];
 type Times = Awaited<ReturnType<typeof orderTimes>>['data'];
 type Utm = Awaited<ReturnType<typeof utmReport>>['data'];
-type ReportData = Landing | Trend | Products | Locations | Times | Utm;
+type CsPerf = Awaited<ReturnType<typeof csPerformanceReport>>['data'];
+type ReportData = Landing | Trend | Products | Locations | Times | Utm | CsPerf;
 type Choice = { value: string; label: string };
 const Chart = lazy(() => import('./InsightsChart').catch(() => ({
   default: function ChartUnavailable() {
@@ -160,6 +161,7 @@ export function InsightsReport({ report, initialQuery = '', sources = [], produc
       {report === 'locations' && ((data as Locations).provinces.length || (data as Locations).incomplete_address.orders ? <LocationsView data={data as Locations} onPlace={place} /> : <Empty reset={reset} />)}
       {report === 'times' && ((data as Times).total ? <TimesView data={data as Times} /> : <Empty reset={reset} />)}
       {report === 'utm' && ((data as Utm).rows.length ? <UtmView data={data as Utm} /> : <Empty reset={reset} />)}
+      {report === 'cs' && ((data as CsPerf).rows.length ? <CsPerfView data={data as CsPerf} /> : <Empty reset={reset} />)}
     </>}
   </div>;
 }
@@ -395,5 +397,75 @@ function UtmView({ data }: { data: Utm }) {
         metrics: row,
       }))} />
     </>}
+  </section>;
+}
+
+function CsPerfView({ data }: { data: CsPerf }) {
+  const quotaText = (row: CsPerf['rows'][number]) => {
+    if (row.whatsapp_id === null) return '—';
+    return row.daily_lead_limit > 0
+      ? `${number(row.today_used)} / ${number(row.daily_lead_limit)}`
+      : `${number(row.today_used)} / ∞`;
+  };
+  return <section className="flex min-w-0 flex-col gap-3">
+    <p className="text-sm">
+      {number(data.totals.total_orders)} order · {number(data.totals.closing_orders)} Closing ({percent(data.totals.closing_rate)}) · {number(data.totals.unfollowed_orders)} Belum FU · {money(data.totals.revenue)} omset
+    </p>
+    <p className="text-xs text-muted-foreground">
+      Kuota Hari Ini menghitung order riil hari ini WIB (lead tertinggal tidak memotong kuota). Closing mencakup order yang ditandai Closing, sudah dibayar, atau sudah dikirim (bukan batal/retur).
+    </p>
+    <ReportTable label="Performa CS">
+      <TableHeader>
+        <TableRow>
+          <TableHead className={nameHead}>CS / WhatsApp</TableHead>
+          <TableHead className={numHead}>Total Orders</TableHead>
+          <TableHead className={numHead}>Belum FU</TableHead>
+          <TableHead className={numHead}>Closing</TableHead>
+          <TableHead className={numHead}>Closing Rate</TableHead>
+          <TableHead className={numHead}>Batal</TableHead>
+          <TableHead className={numHead}>Revenue</TableHead>
+          <TableHead className={numHead}>Kuota Hari Ini</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {data.rows.map((row) => (
+          <TableRow key={row.key}>
+            <TableCell className={nameCell}>
+              <div className="break-words font-medium">
+                {row.label}
+                {row.is_backup && <span className="ml-1.5 text-xs text-amber-700">(Backup)</span>}
+              </div>
+              <div className="text-xs text-muted-foreground">
+                {[row.operator_username ? `@${row.operator_username}` : null, row.phone].filter(Boolean).join(' · ') || '—'}
+              </div>
+            </TableCell>
+            <TableCell className={numCell}>{number(row.total_orders)}</TableCell>
+            <TableCell className={numCell}>{number(row.unfollowed_orders)}</TableCell>
+            <TableCell className={numCell}>{number(row.closing_orders)}</TableCell>
+            <TableCell className={numCell}>{percent(row.closing_rate)}</TableCell>
+            <TableCell className={numCell}>{number(row.cancelled_orders)}</TableCell>
+            <TableCell className={numCell}>{money(row.revenue)}</TableCell>
+            <TableCell className={numCell}>{quotaText(row)}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </ReportTable>
+    <div className={listShell}>
+      {data.rows.map((row) => (
+        <ListRow
+          key={row.key}
+          title={row.label}
+          detail={[row.operator_username ? `@${row.operator_username}` : null, row.phone, row.is_backup ? 'Backup' : null].filter(Boolean).join(' · ')}
+          value={money(row.revenue)}
+          stats={[
+            ['Orders', number(row.total_orders)],
+            ['Belum FU', number(row.unfollowed_orders)],
+            ['Closing', `${number(row.closing_orders)} (${percent(row.closing_rate)})`],
+            ['Batal', number(row.cancelled_orders)],
+            ['Kuota WIB', quotaText(row)],
+          ]}
+        />
+      ))}
+    </div>
   </section>;
 }

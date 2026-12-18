@@ -224,6 +224,8 @@ export default function LandingPageEditor({ landingPageId }: Props) {
   const [isActive, setIsActive] = useState(true);
   const [metaTitle, setMetaTitle] = useState("");
   const [metaDescription, setMetaDescription] = useState("");
+  const [customDomainId, setCustomDomainId] = useState<string>("primary");
+  const [customDomains, setCustomDomains] = useState<Array<{ id: number; hostname: string; mode: string; is_active: boolean }>>([]);
   const [sections, setSections] = useState<Section[]>([]);
 
   // Section editing states inside 480px canvas
@@ -232,7 +234,18 @@ export default function LandingPageEditor({ landingPageId }: Props) {
 
   useEffect(() => {
     fetchProducts();
-    if (landingPageId) fetchLandingPage();
+    if (landingPageId) {
+      fetchLandingPage();
+    } else {
+      fetch("/api/admin/landing-pages")
+        .then((res) => (res.ok ? res.json() : null))
+        .then((payload) => {
+          if (payload && Array.isArray(payload.custom_domains)) {
+            setCustomDomains(payload.custom_domains);
+          }
+        })
+        .catch(() => {});
+    }
   }, [landingPageId]);
 
   async function fetchProducts() {
@@ -252,7 +265,10 @@ export default function LandingPageEditor({ landingPageId }: Props) {
       setLoading(true);
       const res = await fetch(`/api/admin/landing-pages/${landingPageId}`);
       if (!res.ok) throw new Error("Failed to fetch landing page");
-      const { data } = await res.json();
+      const { data, custom_domains } = await res.json();
+      if (Array.isArray(custom_domains)) {
+        setCustomDomains(custom_domains);
+      }
 
       setTitle(data.title || "");
       setSlug(data.slug || "");
@@ -260,6 +276,7 @@ export default function LandingPageEditor({ landingPageId }: Props) {
       setIsActive(data.is_active === 1 || data.is_active === true);
       setMetaTitle(data.meta_title || "");
       setMetaDescription(data.meta_description || "");
+      setCustomDomainId(data.custom_domain_id ? String(data.custom_domain_id) : "primary");
 
       if (Array.isArray(data.sections)) {
         setSections(
@@ -400,6 +417,7 @@ export default function LandingPageEditor({ landingPageId }: Props) {
         is_active: isActive ? 1 : 0,
         meta_title: metaTitle.trim(),
         meta_description: metaDescription.trim(),
+        custom_domain_id: customDomainId === "primary" ? null : Number(customDomainId),
         sections: sections.map(({ type, content_html, form_config, content_config }) => ({
           type,
           content_html,
@@ -630,6 +648,45 @@ export default function LandingPageEditor({ landingPageId }: Props) {
                   </div>
                 )}
               </div>
+
+              {/* Custom Domain Selector (Anti-Spy LP, REQ-288) */}
+              {customDomains.length > 0 && (() => {
+                const domainItems: Record<string, string> = {
+                  primary: "Domain utama toko",
+                };
+                for (const d of customDomains) {
+                  domainItems[String(d.id)] = `${d.hostname} (${d.mode === "lp_only" ? "Anti-Spy" : "Full"}${d.is_active ? "" : " · Nonaktif"})`;
+                }
+                const selectedDomain = customDomains.find((d) => String(d.id) === customDomainId);
+                return (
+                  <div className="space-y-1.5 pt-2 border-t">
+                    <label htmlFor="landing-custom-domain" className="text-xs font-semibold text-slate-700 block">
+                      Custom Domain LP (Opsional)
+                    </label>
+                    <Select
+                      value={customDomainId}
+                      items={domainItems}
+                      onValueChange={(value) => setCustomDomainId(value ?? "primary")}
+                    >
+                      <SelectTrigger id="landing-custom-domain" className="w-full" aria-label="Pilih custom domain landing page">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(domainItems).map(([val, label]) => (
+                          <SelectItem key={val} value={val}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-slate-500">
+                      {selectedDomain
+                        ? `URL live: https://${selectedDomain.hostname}/${slug || "<slug>"}`
+                        : "Biarkan domain utama atau pilih custom domain di Pengaturan → Custom Domain LP."}
+                    </p>
+                  </div>
+                );
+              })()}
 
               {/* Status Switch */}
               <div className="pt-2 border-t flex items-center justify-between">

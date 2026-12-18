@@ -67,6 +67,7 @@ type SubmitOrderResponse = {
     cod_service_fee?: unknown;
     cod_service_fee_vat?: unknown;
     cod_fee_bearer?: unknown;
+    assigned_whatsapp_phone?: unknown;
   };
   payment?: {
     channel_code?: unknown;
@@ -1958,6 +1959,7 @@ function initHybridOrderFormInstance(formRoot: HTMLElement) {
     let codServiceFee = 0;
     let codServiceFeeVat = 0;
     let appliedFeeBearer: "buyer" | "seller" = "buyer";
+    let assignedWhatsappPhone = "";
 
     try {
       setSubmitting(true, "Membuat Order...");
@@ -2061,6 +2063,7 @@ function initHybridOrderFormInstance(formRoot: HTMLElement) {
         codServiceFeeVat = Number(order.cod_service_fee_vat || 0);
         appliedFeeBearer =
           order.cod_fee_bearer === "seller" ? "seller" : "buyer";
+        assignedWhatsappPhone = String(order.assigned_whatsapp_phone || "").trim();
       }
       paymentResult = data.payment;
       if (paymentResult) {
@@ -2122,6 +2125,7 @@ function initHybridOrderFormInstance(formRoot: HTMLElement) {
       city: state.selectedCity || state.location.city,
       province: state.selectedProvince || state.location.province,
       postal_code: state.selectedPostalCode || state.location.postal_code,
+      assigned_whatsapp_phone: assignedWhatsappPhone,
       guard_token: guardToken,
     };
     // The order already exists in D1 by this point, so nothing here may throw:

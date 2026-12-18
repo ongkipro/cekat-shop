@@ -9,6 +9,7 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
 } from "../../../lib/notifications.ts";
+import { resolveCsScope } from "../../../lib/cs-scope.ts";
 
 export const prerender = false;
 
@@ -59,7 +60,8 @@ export const GET: APIRoute = async ({ request, locals }) => {
   if (!parsed.success) return jsonError("Parameter notifikasi tidak valid.", 422);
 
   try {
-    const unread = await countUnreadNotifications(database, operator.username);
+    const csScope = await resolveCsScope(database, operator);
+    const unread = await countUnreadNotifications(database, operator.username, csScope);
     if (parsed.data.count_only) return jsonOk({ unread });
     return jsonOk({
       unread,
@@ -67,6 +69,7 @@ export const GET: APIRoute = async ({ request, locals }) => {
         database,
         operator.username,
         parsed.data.limit,
+        csScope,
       ),
     });
   } catch (error) {
@@ -87,13 +90,14 @@ export const POST: APIRoute = async ({ request, locals }) => {
   if (!parsed.success) return jsonError("Aksi notifikasi tidak valid.", 422);
 
   try {
+    const csScope = await resolveCsScope(database, operator);
     if (parsed.data.action === "read-all") {
       await markAllNotificationsRead(database, operator.username);
     } else {
       await markNotificationRead(database, parsed.data.id, operator.username);
     }
     return jsonOk({
-      unread: await countUnreadNotifications(database, operator.username),
+      unread: await countUnreadNotifications(database, operator.username, csScope),
     });
   } catch (error) {
     console.error("admin-notifications-write", error);

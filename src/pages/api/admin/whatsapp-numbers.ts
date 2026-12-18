@@ -3,11 +3,13 @@ import { jsonError, jsonOk } from "../../../lib/api";
 import { getRuntimeEnv } from "../../../lib/env";
 import {
   addWhatsappNumber,
+  listAssignableCsOperators,
   listWhatsappNumbers,
   removeWhatsappNumber,
   updateWhatsappNumber,
   WhatsappNumberError,
 } from "../../../lib/whatsapp-numbers";
+import { loadTodayWibCounts } from "../../../lib/cs-assignment";
 
 export const prerender = false;
 
@@ -37,9 +39,35 @@ function failure(error: unknown, fallback: string) {
   return jsonError(fallback, 500);
 }
 
+async function loadWhatsappPayload(db: D1Database) {
+  const [rows, operators] = await Promise.all([
+    listWhatsappNumbers(db),
+    listAssignableCsOperators(db),
+  ]);
+  const counts = await loadTodayWibCounts(
+    db,
+    rows.map((row) => row.id),
+  ).catch(() => new Map<number, number>());
+  return {
+    data: rows.map((row) => ({
+      ...row,
+      today_count: counts.get(row.id) ?? 0,
+    })),
+    operators,
+  };
+}
+
+function requireAdminOrOwner(locals: App.Locals) {
+  if (!locals.admin) throw new WhatsappNumberError("Unauthorized", 401);
+  if (locals.admin.role !== "owner" && locals.admin.role !== "admin") {
+    throw new WhatsappNumberError("Akses ditolak.", 403);
+  }
+}
+
 export const GET: APIRoute = async ({ locals }) => {
   try {
-    return jsonOk({ data: await listWhatsappNumbers(database(locals)) });
+    requireAdminOrOwner(locals);
+    return jsonOk(await loadWhatsappPayload(database(locals)));
   } catch (error) {
     return failure(error, "Nomor WhatsApp gagal dimuat.");
   }
@@ -47,10 +75,17 @@ export const GET: APIRoute = async ({ locals }) => {
 
 export const POST: APIRoute = async ({ request, locals }) => {
   try {
+    requireAdminOrOwner(locals);
     const db = database(locals);
     const body = await readBody(request);
-    await addWhatsappNumber(db, { label: body.label, phone: body.phone });
-    return jsonOk({ data: await listWhatsappNumbers(db) }, 201);
+    await addWhatsappNumber(db, {
+      label: body.label,
+      phone: body.phone,
+      admin_credential_id: body.admin_credential_id,
+      daily_lead_limit: body.daily_lead_limit,
+      is_backup: body.is_backup,
+    });
+    return jsonOk(await loadWhatsappPayload(db), 201);
   } catch (error) {
     return failure(error, "Nomor WhatsApp gagal disimpan.");
   }
@@ -58,14 +93,18 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
 export const PATCH: APIRoute = async ({ request, locals }) => {
   try {
+    requireAdminOrOwner(locals);
     const db = database(locals);
     const body = await readBody(request);
     await updateWhatsappNumber(db, Number(body.id), {
       label: body.label,
       phone: body.phone,
       is_active: body.is_active === undefined ? undefined : body.is_active === true,
+      admin_credential_id: body.admin_credential_id,
+      daily_lead_limit: body.daily_lead_limit,
+      is_backup: body.is_backup === undefined ? undefined : body.is_backup === true,
     });
-    return jsonOk({ data: await listWhatsappNumbers(db) });
+    return jsonOk(await loadWhatsappPayload(db));
   } catch (error) {
     return failure(error, "Nomor WhatsApp gagal diperbarui.");
   }
@@ -73,10 +112,11 @@ export const PATCH: APIRoute = async ({ request, locals }) => {
 
 export const DELETE: APIRoute = async ({ request, locals }) => {
   try {
+    requireAdminOrOwner(locals);
     const db = database(locals);
     const body = await readBody(request);
     await removeWhatsappNumber(db, Number(body.id));
-    return jsonOk({ data: await listWhatsappNumbers(db) });
+    return jsonOk(await loadWhatsappPayload(db));
   } catch (error) {
     return failure(error, "Nomor WhatsApp gagal dihapus.");
   }

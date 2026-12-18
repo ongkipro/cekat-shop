@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { jsonError, jsonOk } from '../../../../../lib/api.ts';
 import { getRuntimeEnv } from '../../../../../lib/env.ts';
 import { parseOrderFollowUp, readOrderFollowUps, saveOrderFollowUp } from '../../../../../lib/order-follow-up.ts';
+import { csOrderScopePredicate, resolveCsScope } from '../../../../../lib/cs-scope.ts';
 import { orderRowSql } from '../../../../../lib/order-metrics.ts';
 
 export const prerender = false;
@@ -15,7 +16,17 @@ const handle: APIRoute = async ({ params, request, locals }) => {
   if (!Number.isSafeInteger(id) || id <= 0) return jsonError('ID order tidak valid.', 400);
   const db = getRuntimeEnv(locals)?.OMS_DB as D1Database | undefined;
   if (!db) return jsonError('Database belum tersedia.', 503);
-  const orderExists = async () => !!(await db.prepare(`SELECT id FROM orders WHERE id = ? AND ${orderRowSql()}`).bind(id).first());
+  const csScope = await resolveCsScope(db, admin);
+  const scopePred = csOrderScopePredicate(csScope);
+  const orderExists = async () =>
+    !!(
+      await db
+        .prepare(
+          `SELECT id FROM orders WHERE id = ? AND ${orderRowSql()}${scopePred ? ` AND ${scopePred.sql}` : ''}`,
+        )
+        .bind(id, ...(scopePred?.params ?? []))
+        .first()
+    );
   try {
     if (!(await orderExists())) return jsonError('Order tidak ditemukan.', 404);
     if (request.method === 'GET') return jsonOk({ data: await readOrderFollowUps(db, id) });

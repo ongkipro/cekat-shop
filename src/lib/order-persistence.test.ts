@@ -3,10 +3,21 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import {
   findOrderVariant,
+  normalizeSourceHost,
   OrderInputError,
   persistOrder,
   recordAbandonedOrder,
 } from "./order-persistence.ts";
+
+test("normalizeSourceHost strips ports, lowercases, and rejects invalid hostnames", () => {
+  assert.equal(normalizeSourceHost("Promo-Otomotif.COM:443"), "promo-otomotif.com");
+  assert.equal(normalizeSourceHost("toko.test."), "toko.test");
+  assert.equal(normalizeSourceHost("127.0.0.1:8787"), "127.0.0.1");
+  assert.equal(normalizeSourceHost("https://evil.test/x"), null);
+  assert.equal(normalizeSourceHost("bad host"), null);
+  assert.equal(normalizeSourceHost(""), null);
+  assert.equal(normalizeSourceHost(null), null);
+});
 
 test("persistOrder returns the newly inserted order data", async () => {
   // Captures the order notification. Recording is fail-open, so without a
@@ -464,14 +475,14 @@ const SARATOGA_AND_KOJIEN: Array<[number, number, string, number]> = [
 
 test("a variant id wins over another variant whose SKU is that same number", async () => {
   const database = variantDatabase(SARATOGA_AND_KOJIEN);
-  assert.deepEqual(await findOrderVariant(database, "1"), { id: 1, price: 135000 });
-  assert.deepEqual(await findOrderVariant(database, "2"), { id: 2, price: 268000 });
-  assert.deepEqual(await findOrderVariant(database, "7"), { id: 7, price: 130000 });
+  assert.deepEqual(await findOrderVariant(database, "1"), { id: 1, price: 135000, product_id: 50510 });
+  assert.deepEqual(await findOrderVariant(database, "2"), { id: 2, price: 268000, product_id: 50510 });
+  assert.deepEqual(await findOrderVariant(database, "7"), { id: 7, price: 130000, product_id: 99118 });
 });
 
 test("a SKU still resolves when no variant has it as an id", async () => {
   const database = variantDatabase(SARATOGA_AND_KOJIEN);
-  assert.deepEqual(await findOrderVariant(database, "SARATOGA-1L"), { id: 2, price: 268000 });
+  assert.deepEqual(await findOrderVariant(database, "SARATOGA-1L"), { id: 2, price: 268000, product_id: 50510 });
   assert.equal(await findOrderVariant(database, "NOPE"), null);
 });
 

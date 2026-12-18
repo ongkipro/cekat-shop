@@ -75,17 +75,29 @@ async function loadProducts(
 
   const productIds = products.map((product) => product.id);
   const placeholders = productIds.map(() => "?").join(", ");
-  const variantResult = await database
-    .prepare(
-      `
+  const [variantResult, csMapResult] = await Promise.all([
+    database
+      .prepare(
+        `
     SELECT id, product_id, sku, title, price, compare_price, weight_grams, stock
     FROM product_variants
     WHERE product_id IN (${placeholders})
     ORDER BY product_id ASC, id ASC
   `,
-    )
-    .bind(...productIds)
-    .all();
+      )
+      .bind(...productIds)
+      .all(),
+    database
+      .prepare(
+        `SELECT product_id, whatsapp_number_id
+           FROM product_cs_assignments
+          WHERE product_id IN (${placeholders})
+          ORDER BY whatsapp_number_id ASC`,
+      )
+      .bind(...productIds)
+      .all<{ product_id: number; whatsapp_number_id: number }>()
+      .catch(() => ({ results: [] as Array<{ product_id: number; whatsapp_number_id: number }> })),
+  ]);
 
   const variantsByProduct = new Map<number, DbVariantRow[]>();
   for (const row of (variantResult.results ?? []) as DbVariantRow[]) {
@@ -95,6 +107,12 @@ async function loadProducts(
     } else {
       variantsByProduct.set(row.product_id, [row]);
     }
+  }
+  const csByProduct = new Map<number, number[]>();
+  for (const row of (csMapResult.results ?? []) as Array<{ product_id: number; whatsapp_number_id: number }>) {
+    const list = csByProduct.get(Number(row.product_id)) ?? [];
+    list.push(Number(row.whatsapp_number_id));
+    csByProduct.set(Number(row.product_id), list);
   }
 
   return products.map((product) => ({
@@ -109,6 +127,7 @@ async function loadProducts(
     image_url: product.image_url,
     is_active: Boolean(product.is_active),
     created_at: product.created_at,
+    cs_whatsapp_ids: csByProduct.get(product.id) ?? [],
     variants: (variantsByProduct.get(product.id) ?? []).map((variant) => ({
       id: variant.id,
       sku: variant.sku,
@@ -133,6 +152,39 @@ async function generateProductId(database: D1Database) {
   throw new Error("Gagal membuat ID produk unik.");
 }
 
+async function loadCsWhatsappOptions(database: D1Database) {
+  try {
+    const result = await database
+      .prepare(
+        `SELECT w.id, w.label, w.phone, w.is_active, w.daily_lead_limit, w.is_backup,
+                c.username AS admin_username
+           FROM whatsapp_numbers w
+           LEFT JOIN admin_credentials c ON c.id = w.admin_credential_id
+          ORDER BY w.id ASC`,
+      )
+      .all<{
+        id: number;
+        label: string;
+        phone: string;
+        is_active: number;
+        daily_lead_limit: number;
+        is_backup: number;
+        admin_username: string | null;
+      }>();
+    return (result.results ?? []).map((row) => ({
+      id: Number(row.id),
+      label: String(row.label ?? ""),
+      phone: String(row.phone),
+      is_active: Number(row.is_active) === 1,
+      daily_lead_limit: Math.max(0, Number(row.daily_lead_limit) || 0),
+      is_backup: Number(row.is_backup) === 1,
+      admin_username: row.admin_username ? String(row.admin_username) : null,
+    }));
+  } catch {
+    return [];
+  }
+}
+
 export const GET: APIRoute = async ({ locals, url }) => {
   const database = getRuntimeEnv(locals)?.OMS_DB;
   if (!database || typeof database !== "object") {
@@ -140,6 +192,7 @@ export const GET: APIRoute = async ({ locals, url }) => {
   }
 
   const requestedId = Number.parseInt(url.searchParams.get("id") || "", 10);
+  const withCsOptions = url.searchParams.get("cs_options") === "1";
   const requestedLimit = Number.parseInt(
     url.searchParams.get("limit") || "",
     10,
@@ -149,17 +202,22 @@ export const GET: APIRoute = async ({ locals, url }) => {
     : 50;
 
   try {
+    const db = database as D1Database;
     const products = await loadProducts(
-      database as D1Database,
+      db,
       Number.isInteger(requestedId) ? requestedId : undefined,
       limit,
     );
     if (Number.isInteger(requestedId)) {
       if (products.length === 0)
         return jsonError("Produk tidak ditemukan.", 404);
-      return jsonOk({ data: products[0] });
+      const csOptions = await loadCsWhatsappOptions(db);
+      return jsonOk({ data: products[0], cs_whatsapp_options: csOptions });
     }
-    return jsonOk({ data: products });
+    return jsonOk({
+      data: products,
+      ...(withCsOptions ? { cs_whatsapp_options: await loadCsWhatsappOptions(db) } : {}),
+    });
   } catch (error) {
     console.error("admin-products-get", error);
     return jsonError("Gagal mengambil data produk.", 500);
@@ -251,6 +309,14 @@ export const POST: APIRoute = async ({ request, locals }) => {
             variant.weight_grams,
             variant.stock,
           ),
+      ),
+      ...(parsed.value.cs_whatsapp_ids ?? []).map((waId) =>
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO product_cs_assignments (product_id, whatsapp_number_id, created_at)
+             SELECT ?, id, ? FROM whatsapp_numbers WHERE id = ?`,
+          )
+          .bind(productId, createdAt, waId),
       ),
     ];
 
@@ -473,6 +539,21 @@ export const PATCH: APIRoute = async ({ request, locals }) => {
           )
           .bind(variantId, parsed.value.id),
       ),
+      ...(parsed.value.cs_whatsapp_ids !== undefined
+        ? [
+            db
+              .prepare("DELETE FROM product_cs_assignments WHERE product_id = ?")
+              .bind(parsed.value.id),
+            ...parsed.value.cs_whatsapp_ids.map((waId) =>
+              db
+                .prepare(
+                  `INSERT OR IGNORE INTO product_cs_assignments (product_id, whatsapp_number_id, created_at)
+                   SELECT ?, id, ? FROM whatsapp_numbers WHERE id = ?`,
+                )
+                .bind(parsed.value.id, new Date().toISOString(), waId),
+            ),
+          ]
+        : []),
     ];
 
     await db.batch(statements);

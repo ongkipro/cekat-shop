@@ -10,14 +10,29 @@
  * two admins clicking at once cannot both pass a check that only one should.
  */
 
-export const WHATSAPP_NUMBERS_MAX = 10;
+import { normalizePhone } from "./validation.ts";
+
+export const WHATSAPP_NUMBERS_MAX = 30;
 export const WHATSAPP_LABEL_MAX = 60;
+export const WHATSAPP_DAILY_LIMIT_MAX = 10_000;
 
 export type WhatsappNumber = {
   id: number;
   label: string;
   phone: string;
   is_active: boolean;
+  admin_credential_id: number | null;
+  admin_username: string | null;
+  admin_role: string | null;
+  daily_lead_limit: number;
+  is_backup: boolean;
+  today_count?: number;
+};
+
+export type AssignableCsOperator = {
+  id: number;
+  username: string;
+  role: string;
 };
 
 export class WhatsappNumberError extends Error {
@@ -30,12 +45,13 @@ export class WhatsappNumberError extends Error {
 }
 
 /**
- * The `wa.me` form, or null when /thanks could not use the number: digits only,
- * a leading 0 becomes 62, then 62 and 8 to 13 digits. The same rule as
- * `thanksWhatsappUrl`, so a saved number is always one the page can open.
+ * The `wa.me` form, or null when /thanks could not use the number: delegates
+ * Indonesian prefix normalization to `normalizePhone` (AUD-M12) and requires
+ * 62 followed by 8 to 13 digits. The same rule as `thanksWhatsappUrl`, so a
+ * saved number is always one the page can open.
  */
 export function normalizeWhatsappPhone(input: unknown): string | null {
-  const digits = String(input ?? "").replace(/\D/g, "").replace(/^0/, "62");
+  const digits = normalizePhone(String(input ?? ""));
   return /^62\d{8,13}$/.test(digits) ? digits : null;
 }
 
@@ -59,6 +75,38 @@ function cleanLabel(input: unknown): string {
     throw new WhatsappNumberError(`Label maksimal ${WHATSAPP_LABEL_MAX} karakter.`, 422);
   }
   return label;
+}
+
+function cleanDailyLimit(input: unknown, fallback = 0): number {
+  if (input === undefined || input === null || input === "") return fallback;
+  const parsed = Number(input);
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > WHATSAPP_DAILY_LIMIT_MAX) {
+    throw new WhatsappNumberError(
+      `Kuota harian harus angka 0 sampai ${WHATSAPP_DAILY_LIMIT_MAX} (0 = tak terbatas).`,
+      422,
+    );
+  }
+  return parsed;
+}
+
+function cleanCredentialId(input: unknown): number | null {
+  if (input === undefined || input === null || input === "" || input === "none") return null;
+  const parsed = Number(input);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw new WhatsappNumberError("Akun operator CS tidak valid.", 422);
+  }
+  return parsed;
+}
+
+async function assertCredentialExists(database: D1Database, credentialId: number | null): Promise<void> {
+  if (credentialId === null) return;
+  const row = await database
+    .prepare("SELECT id FROM admin_credentials WHERE id = ? LIMIT 1")
+    .bind(credentialId)
+    .first<{ id: number }>();
+  if (!row) {
+    throw new WhatsappNumberError("Akun operator CS tidak ditemukan.", 422);
+  }
 }
 
 function requirePhone(input: unknown): string {
@@ -85,35 +133,87 @@ function mirrorStatement(database: D1Database) {
   );
 }
 
+export async function listAssignableCsOperators(database: D1Database): Promise<AssignableCsOperator[]> {
+  try {
+    const result = await database
+      .prepare(
+        `SELECT id, username, role
+           FROM admin_credentials
+          WHERE role IN ('customer_service', 'admin', 'owner')
+          ORDER BY CASE role WHEN 'customer_service' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, username ASC`,
+      )
+      .all<{ id: number; username: string; role: string }>();
+    return (result.results ?? []).map((row) => ({
+      id: Number(row.id),
+      username: String(row.username),
+      role: String(row.role),
+    }));
+  } catch {
+    return [];
+  }
+}
+
 export async function listWhatsappNumbers(database: D1Database): Promise<WhatsappNumber[]> {
   const result = await database
-    .prepare("SELECT id, label, phone, is_active FROM whatsapp_numbers ORDER BY id")
-    .all<{ id: number; label: string; phone: string; is_active: number }>();
+    .prepare(
+      `SELECT w.id, w.label, w.phone, w.is_active,
+              w.admin_credential_id, w.daily_lead_limit, w.is_backup,
+              c.username AS admin_username, c.role AS admin_role
+         FROM whatsapp_numbers w
+         LEFT JOIN admin_credentials c ON c.id = w.admin_credential_id
+        ORDER BY w.id`,
+    )
+    .all<{
+      id: number;
+      label: string;
+      phone: string;
+      is_active: number;
+      admin_credential_id: number | null;
+      daily_lead_limit: number;
+      is_backup: number;
+      admin_username: string | null;
+      admin_role: string | null;
+    }>();
   return (result.results ?? []).map((row) => ({
     id: Number(row.id),
     label: String(row.label ?? ""),
     phone: String(row.phone),
     is_active: Number(row.is_active) === 1,
+    admin_credential_id: row.admin_credential_id == null ? null : Number(row.admin_credential_id),
+    admin_username: row.admin_username ? String(row.admin_username) : null,
+    admin_role: row.admin_role ? String(row.admin_role) : null,
+    daily_lead_limit: Math.max(0, Number(row.daily_lead_limit) || 0),
+    is_backup: Number(row.is_backup) === 1,
   }));
 }
 
 export async function addWhatsappNumber(
   database: D1Database,
-  input: { label?: unknown; phone?: unknown },
+  input: {
+    label?: unknown;
+    phone?: unknown;
+    admin_credential_id?: unknown;
+    daily_lead_limit?: unknown;
+    is_backup?: unknown;
+  },
   now: Date = new Date(),
 ): Promise<void> {
   const phone = requirePhone(input.phone);
   const label = cleanLabel(input.label);
+  const credentialId = cleanCredentialId(input.admin_credential_id);
+  const dailyLeadLimit = cleanDailyLimit(input.daily_lead_limit, 0);
+  const isBackup = input.is_backup === true ? 1 : 0;
+  await assertCredentialExists(database, credentialId);
   let results: D1Result[];
   try {
     results = await database.batch([
       database
         .prepare(
-          `INSERT INTO whatsapp_numbers (label, phone, is_active, created_at)
-           SELECT ?, ?, 1, ?
+          `INSERT INTO whatsapp_numbers (label, phone, is_active, admin_credential_id, daily_lead_limit, is_backup, created_at)
+           SELECT ?, ?, 1, ?, ?, ?, ?
             WHERE (SELECT COUNT(*) FROM whatsapp_numbers) < ?`,
         )
-        .bind(label, phone, now.toISOString(), WHATSAPP_NUMBERS_MAX),
+        .bind(label, phone, credentialId, dailyLeadLimit, isBackup, now.toISOString(), WHATSAPP_NUMBERS_MAX),
       mirrorStatement(database),
     ]);
   } catch (error) {
@@ -128,18 +228,47 @@ export async function addWhatsappNumber(
 export async function updateWhatsappNumber(
   database: D1Database,
   id: number,
-  input: { label?: unknown; phone?: unknown; is_active?: unknown },
+  input: {
+    label?: unknown;
+    phone?: unknown;
+    is_active?: unknown;
+    admin_credential_id?: unknown;
+    daily_lead_limit?: unknown;
+    is_backup?: unknown;
+  },
 ): Promise<void> {
   if (!Number.isInteger(id) || id < 1) throw new WhatsappNumberError("ID nomor tidak valid.", 422);
   const existing = await database
-    .prepare("SELECT label, phone, is_active FROM whatsapp_numbers WHERE id = ?")
+    .prepare(
+      "SELECT label, phone, is_active, admin_credential_id, daily_lead_limit, is_backup FROM whatsapp_numbers WHERE id = ?",
+    )
     .bind(id)
-    .first<{ label: string; phone: string; is_active: number }>();
+    .first<{
+      label: string;
+      phone: string;
+      is_active: number;
+      admin_credential_id: number | null;
+      daily_lead_limit: number;
+      is_backup: number;
+    }>();
   if (!existing) throw new WhatsappNumberError("Nomor tidak ditemukan.", 404);
 
   const label = input.label === undefined ? existing.label : cleanLabel(input.label);
   const phone = input.phone === undefined ? existing.phone : requirePhone(input.phone);
   const active = input.is_active === undefined ? Number(existing.is_active) === 1 : input.is_active === true;
+  const credentialId =
+    input.admin_credential_id === undefined
+      ? existing.admin_credential_id
+      : cleanCredentialId(input.admin_credential_id);
+  const dailyLeadLimit =
+    input.daily_lead_limit === undefined
+      ? Math.max(0, Number(existing.daily_lead_limit) || 0)
+      : cleanDailyLimit(input.daily_lead_limit, 0);
+  const isBackup =
+    input.is_backup === undefined ? Number(existing.is_backup) === 1 : input.is_backup === true;
+  if (input.admin_credential_id !== undefined) {
+    await assertCredentialExists(database, credentialId);
+  }
 
   let results: D1Result[];
   try {
@@ -147,13 +276,14 @@ export async function updateWhatsappNumber(
       database
         .prepare(
           `UPDATE whatsapp_numbers
-              SET label = ?, phone = ?, is_active = ?
+              SET label = ?, phone = ?, is_active = ?,
+                  admin_credential_id = ?, daily_lead_limit = ?, is_backup = ?
             WHERE id = ?
               AND (? = 1 OR EXISTS (
                 SELECT 1 FROM whatsapp_numbers WHERE is_active = 1 AND id <> ?
               ))`,
         )
-        .bind(label, phone, active ? 1 : 0, id, active ? 1 : 0, id),
+        .bind(label, phone, active ? 1 : 0, credentialId, dailyLeadLimit, isBackup ? 1 : 0, id, active ? 1 : 0, id),
       mirrorStatement(database),
     ]);
   } catch (error) {

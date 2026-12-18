@@ -3,6 +3,7 @@ import GeoIpResolvedForm from '../components/storefront/forms/GeoIpResolvedForm.
 import MetaLandingTracker from '../components/storefront/tracking/MetaLandingTracker.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { getStorefrontProduct } from '../lib/catalog';
+import { isInternalLpRootRequest } from '../lib/custom-domains';
 import { deferOffscreenImages, demoteExtraH1, getLandingPageBySlug, parseShortcodes } from '../lib/landing-pages';
 import { productPageRedirect } from '../lib/native-landing-pages';
 import { getStoreSupportWhatsapp } from '../lib/public-store';
@@ -71,7 +72,11 @@ const socialProofOrders = await recentOrderCount(getRuntimeEnv(Astro.locals)?.OM
 const productPagePath = `/produk/${product.slug}`;
 const servedAsProductPage =
   Astro.request.headers.get('x-adsbook-product-page') === product.slug;
-if (page.is_product_page && !servedAsProductPage && !isPreview) {
+const isLpOnlyHost = Astro.locals.customDomain?.mode === 'lp_only';
+const servedAsCustomRoot =
+  isInternalLpRootRequest(Astro.request) &&
+  Astro.locals.customDomain?.rootLandingPageSlug === page.slug;
+if (page.is_product_page && !servedAsProductPage && !isPreview && !isLpOnlyHost) {
   // The query string travels: an ad's fbclid and UTM tags arrive on this URL,
   // and a redirect that drops them loses the click it was paid for.
   return productPageRedirect(`${productPagePath}${Astro.url.search}`);
@@ -108,7 +113,11 @@ const metaTitle = rawTitle.replace(/\s*\(?\s*landing\s*page\s*\)?/gi, '').trim()
 const rawDesc = page.meta_description || product.seoDescription || `Lihat pilihan varian, harga, dan ketersediaan ${product.productName}.`;
 const metaDescription = rawDesc.replace(/\s*landing\s*page\s*/gi, ' ').trim();
 // Canonical follows the address that is actually live for this page.
-const canonicalPath = page.is_product_page ? productPagePath : `/${page.slug}`;
+const canonicalPath = servedAsCustomRoot
+  ? '/'
+  : page.is_product_page && !isLpOnlyHost
+    ? productPagePath
+    : `/${page.slug}`;
 const canonical = `${Astro.locals.tenant.siteUrl}${canonicalPath}`;
 
 // Same builder as the product page (lib/json-ld.ts), so both describe the

@@ -1,5 +1,6 @@
 import { formatIdr } from "@/lib/format-idr";
 import { isVoidOrder } from "@/lib/order-lifecycle";
+import { deriveEffectiveCsClosing, type CsClosingStatus, type EffectiveCsClosingStatus } from "@/lib/order-cs-state";
 import { acceptedShipmentId, isDispatchOutcomeUnknown } from "@/lib/payment-dispatch-policy";
 import { useConfirm } from "./useConfirm";
 import { calculateCodCustomerTotal, calculateCodFeeBreakdown, paymentFeeIsSellers } from "@/lib/payment-fee-policy";
@@ -15,6 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Badge } from "../ui/badge";
 import { Button, buttonVariants } from "../ui/button";
 import { Input } from "../ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { toast } from "sonner";
@@ -133,6 +135,16 @@ type Order = {
   /** Set once the order is void; see `isVoidOrder`. */
   stock_restored_at?: string | null;
   confirmed_at: string | null;
+  cs_closing_status?: CsClosingStatus | null;
+  cs_closed_at?: string | null;
+  effective_cs_closing?: EffectiveCsClosingStatus;
+  assigned_whatsapp_id?: number | null;
+  assigned_cs_id?: number | null;
+  assigned_cs_name?: string | null;
+  assigned_whatsapp_phone?: string | null;
+  cs_assignment_overflow?: boolean;
+  can_reassign_cs?: boolean;
+  cs_options?: Array<{ id: number; label: string; phone: string; is_active: boolean }>;
   courier_code: string | null;
   courier_service: string | null;
   cnote_no: string | null;
@@ -1106,6 +1118,53 @@ export function OrderDetail({
     }
   };
 
+  const updateCsClosing = async (nextStatus: CsClosingStatus) => {
+    if (!order) return;
+    setSaving(true);
+    try {
+      const response = await fetch(`/api/admin/orders/${encodeURIComponent(String(order.id))}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "set-cs-closing", cs_closing_status: nextStatus }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.error || "Gagal memperbarui status Closing.");
+      }
+      toast.success(payload.message || "Status Closing diperbarui.");
+      setReloadKey((value) => value + 1);
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : "Gagal memperbarui status Closing.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const reassignCs = async (value: string) => {
+    if (!order) return;
+    setSaving(true);
+    try {
+      const response = await fetch(`/api/admin/orders/${encodeURIComponent(String(order.id))}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "reassign-cs",
+          whatsapp_number_id: value === "unassigned" ? null : Number(value),
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.error || "Gagal mengalihkan CS.");
+      }
+      toast.success(payload.message || "CS berhasil dialihkan.");
+      setReloadKey((current) => current + 1);
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : "Gagal mengalihkan CS.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const deleteOrder = async () => {
     if (!order) return;
     if (!(await confirm({ title: `Hapus pesanan ${order.order_number}?`, description: "Pesanan terhapus permanen dan tidak dapat dikembalikan.", confirmLabel: "Hapus pesanan" }))) {
@@ -1932,16 +1991,107 @@ export function OrderDetail({
 
           {/* CRM WhatsApp Quick Actions */}
           <Card className="rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <CardHeader className="border-b border-slate-100 bg-slate-50/50 p-4 sm:px-6 flex flex-row items-center justify-between">
+            <CardHeader className="border-b border-slate-100 bg-slate-50/50 p-4 sm:px-6 flex flex-row items-center justify-between gap-2">
               <CardTitle className="flex items-center gap-2 text-sm font-semibold text-slate-900">
                 <MessageSquare className="size-4 text-slate-600" />
                 <span>Follow-up WhatsApp</span>
+                {(() => {
+                  const effectiveClosing =
+                    order.effective_cs_closing ??
+                    deriveEffectiveCsClosing({
+                      shippingStatus: order.shipping_status,
+                      paymentStatus: order.payment_status,
+                      stockRestoredAt: order.stock_restored_at,
+                      csClosingStatus: order.cs_closing_status,
+                    });
+                  return effectiveClosing === "closed" ? (
+                    <span className="inline-flex items-center rounded-full bg-emerald-700 px-2 py-0.5 text-xs font-medium text-white">
+                      Closing
+                    </span>
+                  ) : null;
+                })()}
               </CardTitle>
               <a href="/admin/settings/crm" className="text-xs font-semibold text-emerald-700 hover:underline">
                 Pengaturan
               </a>
             </CardHeader>
-            <CardContent className="p-4 sm:p-5">
+            <CardContent className="p-4 sm:p-5 space-y-3">
+              {(order.assigned_cs_name || (order.can_reassign_cs && (order.cs_options?.length ?? 0) > 0)) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                  <div className="text-xs">
+                    <span className="text-slate-500">CS tertugas: </span>
+                    <span className="font-semibold text-slate-900">
+                      {order.assigned_cs_name || "Belum di-assign"}
+                    </span>
+                    {order.cs_assignment_overflow && (
+                      <span className="ml-1.5 inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-800 ring-1 ring-inset ring-rose-200">
+                        Overflow
+                      </span>
+                    )}
+                  </div>
+                  {order.can_reassign_cs && (order.cs_options?.length ?? 0) > 0 && (() => {
+                    const items: Record<string, string> = { unassigned: "Belum di-assign" };
+                    for (const opt of order.cs_options ?? []) {
+                      items[String(opt.id)] = `${opt.label}${opt.is_active ? "" : " (Nonaktif)"}`;
+                    }
+                    const currentVal = order.assigned_whatsapp_id ? String(order.assigned_whatsapp_id) : "unassigned";
+                    return (
+                      <Select
+                        value={currentVal}
+                        items={items}
+                        disabled={saving}
+                        onValueChange={(val) => {
+                          if (val && val !== currentVal) void reassignCs(val);
+                        }}
+                      >
+                        <SelectTrigger className="w-48" aria-label="Alihkan CS order">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {Object.entries(items).map(([val, text]) => (
+                            <SelectItem key={val} value={val}>
+                              {text}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    );
+                  })()}
+                </div>
+              )}
+              {(() => {
+                const voidOrder = isVoidOrder(order);
+                const lockedClosedByFlow =
+                  ["paid", "settled", "success"].includes(order.payment_status.toLowerCase()) ||
+                  ["shipped", "delivered"].includes(order.shipping_status.toLowerCase());
+                const effectiveClosing =
+                  order.effective_cs_closing ??
+                  deriveEffectiveCsClosing({
+                    shippingStatus: order.shipping_status,
+                    paymentStatus: order.payment_status,
+                    stockRestoredAt: order.stock_restored_at,
+                    csClosingStatus: order.cs_closing_status,
+                  });
+                if (voidOrder || lockedClosedByFlow) return null;
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                    <span className="text-xs text-slate-600">
+                      {effectiveClosing === "closed"
+                        ? "Pembeli sudah konfirmasi Closing (tidak mengubah status kurir/Meta)."
+                        : "Tandai Closing jika pembeli sudah deal lewat WhatsApp."}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={effectiveClosing === "closed" ? "outline" : "waDone"}
+                      disabled={saving}
+                      onClick={() => void updateCsClosing(effectiveClosing === "closed" ? "open" : "closed")}
+                    >
+                      {effectiveClosing === "closed" ? "Batalkan Closing" : "Tandai Closing"}
+                    </Button>
+                  </div>
+                );
+              })()}
               <CrmActionGroup
                 crmUrls={allCrmUrls}
                 orderId={order.id}

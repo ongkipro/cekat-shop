@@ -1,5 +1,7 @@
 import type { APIRoute } from "astro";
 import { jsonError, jsonOk } from "../../../../lib/api";
+import { getRuntimeEnv } from "../../../../lib/env";
+import { listCustomDomains } from "../../../../lib/custom-domains";
 import {
   buildLandingPageDuplicateInput,
   changesHtmlSections,
@@ -20,7 +22,9 @@ export const GET: APIRoute = async ({ locals }) => {
 
   try {
     const result = await listLandingPages(locals);
-    return jsonOk({ data: result });
+    const db = getRuntimeEnv(locals)?.OMS_DB as D1Database | undefined;
+    const customDomains = db ? await listCustomDomains(db).catch(() => []) : [];
+    return jsonOk({ data: result, custom_domains: customDomains });
   } catch (error) {
     console.error("GET landing-pages", error);
     return jsonError("Failed to fetch landing pages", 500);

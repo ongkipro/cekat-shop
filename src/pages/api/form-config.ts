@@ -80,7 +80,13 @@ export const GET: APIRoute = async ({ request, locals }) => {
   }
 
   const product = await getStorefrontProduct(locals, productKey);
-  if (!product) {
+  const lpOnlyDomain = locals.customDomain?.mode === "lp_only" ? locals.customDomain : null;
+  const productAllowedOnDomain =
+    !lpOnlyDomain ||
+    (product != null &&
+      (lpOnlyDomain.allowedProductIds.has(String(product.catalogId)) ||
+        lpOnlyDomain.allowedProductIds.has(String(product.productId))));
+  if (!product || !productAllowedOnDomain) {
     return jsonError("Produk aktif tidak ditemukan.", 404, {
       code: "PRODUCT_NOT_FOUND",
     });

@@ -36,9 +36,12 @@ test("a missing field is left out, never rendered as a blank label", () => {
   assert.match(message, /Produk: Bensu - Pupuk Cair Organik x1\n\nMohon/, "a variant equal to the product is not repeated");
 });
 
-test("the link normalises an Indonesian number and refuses a broken one", () => {
+test("the link normalises an Indonesian number and refuses a broken one (AUD-M12)", () => {
   assert.equal(thanksWhatsappUrl("0812-3456-7890", "hi"), "https://wa.me/6281234567890?text=hi");
   assert.equal(thanksWhatsappUrl("+62 812 3456 7890", "a b"), "https://wa.me/6281234567890?text=a%20b");
+  assert.equal(thanksWhatsappUrl("6281234567890", "hi"), "https://wa.me/6281234567890?text=hi");
+  assert.equal(thanksWhatsappUrl("006281234567890", "hi"), "https://wa.me/6281234567890?text=hi");
+  assert.equal(thanksWhatsappUrl("62081234567890", "hi"), "https://wa.me/6281234567890?text=hi");
   assert.equal(thanksWhatsappUrl("12345", "hi"), null);
   assert.equal(thanksWhatsappUrl("", "hi"), null);
 });

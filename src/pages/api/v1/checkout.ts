@@ -114,6 +114,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
       adClickIds: storedClickIds,
       metaRequestContext,
       sourcePagePath: String(body.source_page_path || "").slice(0, 500) || undefined,
+      sourceHost: new URL(request.url).hostname,
     });
     scheduleOrderCreated(database, order.id, locals);
     scheduleCodPurchase(database, locals, order.id, data.payment_method);

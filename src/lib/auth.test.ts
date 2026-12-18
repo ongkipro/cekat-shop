@@ -514,7 +514,7 @@ test('the privileged allowlists cover every admin route that exists on disk', ()
   }
 });
 
-type CredentialRow = { updated_at: string; role: string } | null;
+type CredentialRow = { id?: number; updated_at: string; role: string } | null;
 
 /**
  * The identity read, the credential read, and — since ADR-021 — the session
@@ -541,6 +541,7 @@ function createCredentialDatabase(row: CredentialRow, stored: string | null = nu
             role: parsed.role,
             must_change_password: parsed.must_change_password === true ? 1 : 0,
             credential_updated_at: parsed.credential_updated_at ?? null,
+            credential_id: row ? (row.id ?? 1) : null,
             current_updated_at: row?.updated_at ?? null,
             current_role: row?.role ?? null,
           };

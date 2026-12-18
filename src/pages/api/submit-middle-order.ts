@@ -210,6 +210,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
       adClickIds: storedClickIds,
       metaRequestContext,
       sourcePagePath: String(body.source_page_path || "").slice(0, 500) || undefined,
+      sourceHost: new URL(request.url).hostname,
     });
     scheduleReceiverPerformanceRefresh(
       database,
@@ -239,6 +240,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
       cod_service_fee: order.codServiceFee,
       cod_service_fee_vat: order.codServiceFeeVat,
       cod_fee_bearer: order.codFeeBearer,
+      assigned_whatsapp_phone: order.assignedWhatsappPhone || null,
       total_payment: order.totalAmount,
     };
     return json({

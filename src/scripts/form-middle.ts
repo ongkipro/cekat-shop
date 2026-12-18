@@ -871,6 +871,7 @@ function initMiddleOrderFormInstance(
       total_payment: totalPayment,
       variant_unique_id: String(checked.value || ""),
       variant_label: label,
+      assigned_whatsapp_phone: String(order?.assigned_whatsapp_phone || ""),
       guard_token: guardToken,
     };
     // The order already exists in D1, so nothing here may throw: a storage

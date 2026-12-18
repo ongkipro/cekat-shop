@@ -14,6 +14,13 @@ import {
   type CrmOrderItem,
 } from "../../lib/crm-template";
 import { initialOrderListFilters, orderListQuery } from "../../lib/admin-orders-initial";
+import {
+  deriveEffectiveCsClosing,
+  hasCompletedFollowUp,
+  isOrderVoidForCs,
+  type CsClosingStatus,
+  type EffectiveCsClosingStatus,
+} from "../../lib/order-cs-state";
 import { providerDispatchErrorText } from "../../lib/payment-dispatch-policy";
 import { SOURCE_SLUG_NONE_FILTER, SOURCE_SLUG_NONE_LABEL } from "../../lib/source-slug";
 import { buyerAreaLines } from "../../lib/province";
@@ -72,6 +79,7 @@ import {
   Megaphone,
   PanelsTopLeft,
   RotateCcw,
+  Users,
 } from "lucide-react";
 
 type RiskLevel = "LOW" | "MEDIUM" | "HIGH" | "UNKNOWN";
@@ -121,6 +129,13 @@ export type OrderItem = {
   adClickIds?: string | null;
   sourcePath?: string | null;
   sourceLabel?: string | null;
+  csClosingStatus?: CsClosingStatus | null;
+  csClosedAt?: string | null;
+  effectiveCsClosing?: EffectiveCsClosingStatus;
+  assignedWhatsappId?: number | null;
+  assignedCsName?: string | null;
+  assignedWhatsappPhone?: string | null;
+  csAssignmentOverflow?: boolean;
   /** The page's follow-up records, read with the list; null when that read failed. */
   followUps?: OrderFollowUp[] | null;
 };
@@ -161,6 +176,13 @@ type OrderRow = {
   ad_click_ids?: string | null;
   source_page_path?: string | null;
   source_label?: string | null;
+  cs_closing_status?: string | null;
+  cs_closed_at?: string | null;
+  effective_cs_closing?: string | null;
+  assigned_whatsapp_id?: number | null;
+  assigned_cs_name?: string | null;
+  assigned_whatsapp_phone?: string | null;
+  cs_assignment_overflow?: boolean | number | null;
 };
 
 type OrdersPagination = {
@@ -230,6 +252,28 @@ export const mapOrder = (row: OrderRow): OrderItem => ({
   adClickIds: row.ad_click_ids || null,
   sourcePath: row.source_page_path || null,
   sourceLabel: row.source_label || null,
+  csClosingStatus:
+    row.cs_closing_status === "open" ||
+    row.cs_closing_status === "closed" ||
+    row.cs_closing_status === "lost"
+      ? row.cs_closing_status
+      : null,
+  csClosedAt: row.cs_closed_at || null,
+  effectiveCsClosing:
+    row.effective_cs_closing === "open" ||
+    row.effective_cs_closing === "closed" ||
+    row.effective_cs_closing === "lost" ||
+    row.effective_cs_closing === "void"
+      ? row.effective_cs_closing
+      : deriveEffectiveCsClosing({
+          shippingStatus: row.shipping_status,
+          paymentStatus: row.payment_status,
+          csClosingStatus: row.cs_closing_status,
+        }),
+  assignedWhatsappId: row.assigned_whatsapp_id == null ? null : Number(row.assigned_whatsapp_id),
+  assignedCsName: row.assigned_cs_name || null,
+  assignedWhatsappPhone: row.assigned_whatsapp_phone || null,
+  csAssignmentOverflow: Boolean(row.cs_assignment_overflow),
 });
 
 const shippingLabels = SHIPPING_STATUS_LABELS;
@@ -279,6 +323,59 @@ function HighlightSearchMatch({
   );
 }
 
+function CsStatusBadges({ order }: { order: OrderItem }) {
+  if (isOrderVoidForCs({ shippingStatus: order.shippingStatus })) return null;
+  const followed = hasCompletedFollowUp(order.followUps);
+  const closing =
+    order.effectiveCsClosing ??
+    deriveEffectiveCsClosing({
+      shippingStatus: order.shippingStatus,
+      paymentStatus: order.paymentStatus,
+      csClosingStatus: order.csClosingStatus,
+    });
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {order.followUps !== null && order.followUps !== undefined && (
+        <span
+          className={
+            followed
+              ? "inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800 ring-1 ring-inset ring-emerald-200"
+              : "inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200"
+          }
+        >
+          {followed ? "Sudah FU" : "Belum FU"}
+        </span>
+      )}
+      {closing === "closed" && (
+        <span className="inline-flex items-center rounded-full bg-emerald-700 px-2 py-0.5 text-xs font-medium text-white">
+          Closing
+        </span>
+      )}
+      {closing === "lost" && (
+        <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-200">
+          Tidak Closing
+        </span>
+      )}
+      {order.assignedCsName && (
+        <span
+          className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700"
+          title={order.assignedWhatsappPhone ? `WA CS: ${order.assignedWhatsappPhone}` : undefined}
+        >
+          CS: {order.assignedCsName}
+        </span>
+      )}
+      {order.csAssignmentOverflow && (
+        <span
+          className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-800 ring-1 ring-inset ring-rose-200"
+          title="Semua kuota harian CS penuh saat order masuk (overflow)"
+        >
+          Overflow
+        </span>
+      )}
+    </div>
+  );
+}
+
 function OrderActionMenu({
   order,
   updatingOrderId,
@@ -287,6 +384,7 @@ function OrderActionMenu({
   onDelete,
   onShippingStatusChange,
   onRefreshScoring,
+  onCsClosingChange,
 }: {
   order: OrderItem;
   updatingOrderId: string | number | null;
@@ -295,8 +393,20 @@ function OrderActionMenu({
   onDelete: (orderId: string) => void;
   onShippingStatusChange: (orderId: string, status: string) => void;
   onRefreshScoring: (orderId: string) => void;
+  onCsClosingChange: (orderId: string, status: CsClosingStatus) => void;
 }) {
   const isUpdating = updatingOrderId === order.id;
+  const isVoid = isOrderVoidForCs({ shippingStatus: order.shippingStatus });
+  const effectiveClosing =
+    order.effectiveCsClosing ??
+    deriveEffectiveCsClosing({
+      shippingStatus: order.shippingStatus,
+      paymentStatus: order.paymentStatus,
+      csClosingStatus: order.csClosingStatus,
+    });
+  const lockedClosedByFlow =
+    ["paid", "settled", "success"].includes(order.paymentStatus.toLowerCase()) ||
+    ["shipped", "delivered"].includes(order.shippingStatus.toLowerCase());
 
   return (
     <DropdownMenu>
@@ -340,6 +450,18 @@ function OrderActionMenu({
           <ShieldAlert className="size-4 text-slate-500" />
           <span>Cek Risiko RTS (Mengantar)</span>
         </DropdownMenuItem>
+        {!isVoid && !lockedClosedByFlow && (
+          <DropdownMenuItem
+            onClick={() =>
+              onCsClosingChange(order.id, effectiveClosing === "closed" ? "open" : "closed")
+            }
+            disabled={isUpdating}
+            className="flex items-center gap-2 px-2 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 rounded-lg cursor-pointer"
+          >
+            <CheckCircle2 className="size-4 text-emerald-600" />
+            <span>{effectiveClosing === "closed" ? "Batalkan Closing" : "Tandai Closing"}</span>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator className="my-1 bg-slate-100" />
 
         {order.providerOrderId ? (
@@ -640,7 +762,13 @@ export function OrdersTable({
   // The landing page filter (PRD A36). Opened from Analitik with
   // `?source_slug=`, so it starts from the URL.
   const [sourceSlugFilter, setSourceSlugFilter] = useState(initialFilters.sourceSlugFilter);
+  const [followUpFilter, setFollowUpFilter] = useState(initialFilters.followUpFilter || "all");
+  const [csClosingFilter, setCsClosingFilter] = useState(initialFilters.csClosingFilter || "all");
+  const [assignedCsFilter, setAssignedCsFilter] = useState(initialFilters.assignedCsFilter || "all");
   const [sourceSlugOptions, setSourceSlugOptions] = useState<FilterOption<string>[] | null>(null);
+  const [csOptions, setCsOptions] = useState<FilterOption<string>[] | null>(null);
+  const [csMeta, setCsMeta] = useState({ unlinkedFallback: false, overflowCount: 0, canReassign: false });
+  const [csCounts, setCsCounts] = useState({ unfollowed: 0, followed: 0, closed: 0 });
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState<OrdersPagination>({
     page: 1,
@@ -689,7 +817,17 @@ export function OrdersTable({
       setLoadError("");
       try {
         const query = orderListQuery(
-          { search: searchTerm, shippingFilter, paymentFilter, dateSelection, sourceFilter, sourceSlugFilter },
+          {
+            search: searchTerm,
+            shippingFilter,
+            paymentFilter,
+            dateSelection,
+            sourceFilter,
+            sourceSlugFilter,
+            followUpFilter,
+            csClosingFilter,
+            assignedCsFilter,
+          },
           page,
           !sourceSlugOptions,
         );
@@ -743,6 +881,28 @@ export function OrdersTable({
           delivered: Number(payload.status_counts?.delivered) || 0,
           cancelled: Number(payload.status_counts?.cancelled) || 0,
         });
+        if (payload.cs_counts) {
+          setCsCounts({
+            unfollowed: Number(payload.cs_counts.unfollowed) || 0,
+            followed: Number(payload.cs_counts.followed) || 0,
+            closed: Number(payload.cs_counts.closed) || 0,
+          });
+        }
+        if (payload.cs_meta) {
+          setCsMeta({
+            unlinkedFallback: Boolean(payload.cs_meta.unlinked_fallback),
+            overflowCount: Number(payload.cs_meta.overflow_count) || 0,
+            canReassign: Boolean(payload.cs_meta.can_reassign),
+          });
+          if (Array.isArray(payload.cs_meta.cs_options)) {
+            setCsOptions(
+              (payload.cs_meta.cs_options as Array<{ id: number; label: string }>).map((item) => ({
+                value: String(item.id),
+                label: item.label,
+              })),
+            );
+          }
+        }
       } catch (error) {
         if (!(error instanceof Error && error.name === "AbortError")) {
           setLoadError(
@@ -771,7 +931,49 @@ export function OrdersTable({
     dateSelection,
     sourceFilter,
     sourceSlugFilter,
+    followUpFilter,
+    csClosingFilter,
+    assignedCsFilter,
   ]);
+
+  // Keep the row's Belum FU / Sudah FU badge and quick-filter counts in sync
+  // immediately when a WA chip is clicked or undone in CrmActionGroup (REQ-281).
+  useEffect(() => {
+    const syncFollowUp = (event: Event) => {
+      const detail = (event as CustomEvent<{ orderId: string; row: OrderFollowUp }>).detail;
+      if (!detail?.orderId || !detail?.row) return;
+      setOrders((current) => {
+        let deltaFollowed = 0;
+        const next = current.map((order) => {
+          if (order.id !== detail.orderId) return order;
+          const nextRows = [
+            ...(order.followUps ?? []).filter((entry) => entry.step !== detail.row.step),
+            detail.row,
+          ];
+          const isVoid = isOrderVoidForCs({
+            shippingStatus: order.shippingStatus,
+          });
+          if (!isVoid) {
+            const wasFollowed = hasCompletedFollowUp(order.followUps);
+            const isFollowed = hasCompletedFollowUp(nextRows);
+            if (!wasFollowed && isFollowed) deltaFollowed = 1;
+            else if (wasFollowed && !isFollowed) deltaFollowed = -1;
+          }
+          return { ...order, followUps: nextRows };
+        });
+        if (deltaFollowed !== 0) {
+          setCsCounts((prev) => ({
+            ...prev,
+            unfollowed: Math.max(0, prev.unfollowed - deltaFollowed),
+            followed: Math.max(0, prev.followed + deltaFollowed),
+          }));
+        }
+        return next;
+      });
+    };
+    window.addEventListener("adsbook:follow-up-saved", syncFollowUp);
+    return () => window.removeEventListener("adsbook:follow-up-saved", syncFollowUp);
+  }, []);
 
   const filteredOrders = orders;
   const firstVisibleOrder =
@@ -788,6 +990,9 @@ export function OrdersTable({
     paymentFilter !== "all",
     sourceFilter !== "all",
     sourceSlugFilter !== "all",
+    followUpFilter !== "all",
+    csClosingFilter !== "all",
+    assignedCsFilter !== "all",
   ].filter(Boolean).length;
   const hasFilters =
     searchTerm.trim() !== "" ||
@@ -795,7 +1000,54 @@ export function OrdersTable({
     shippingFilter !== "all" ||
     paymentFilter !== "all" ||
     sourceFilter !== "all" ||
-    sourceSlugFilter !== "all";
+    sourceSlugFilter !== "all" ||
+    followUpFilter !== "all" ||
+    csClosingFilter !== "all" ||
+    assignedCsFilter !== "all";
+  const handleCsClosingChange = async (orderId: string, nextStatus: CsClosingStatus) => {
+    setUpdatingOrderId(orderId);
+    setUpdateNotice("");
+    try {
+      const response = await fetch(`/api/admin/orders/${orderId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "set-cs-closing", cs_closing_status: nextStatus }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        success?: boolean;
+        error?: string;
+        message?: string;
+        data?: {
+          cs_closing_status?: CsClosingStatus;
+          cs_closed_at?: string | null;
+          effective_cs_closing?: EffectiveCsClosingStatus;
+        };
+      };
+      if (!response.ok || payload.success === false) {
+        throw new Error(payload.error || "Gagal memperbarui status Closing.");
+      }
+      setOrders((current) =>
+        current.map((order) =>
+          order.id === orderId
+            ? {
+                ...order,
+                csClosingStatus: payload.data?.cs_closing_status ?? nextStatus,
+                csClosedAt: payload.data?.cs_closed_at ?? null,
+                effectiveCsClosing: payload.data?.effective_cs_closing ?? nextStatus,
+              }
+            : order,
+        ),
+      );
+      setUpdateNotice(payload.message || "Status Closing berhasil diperbarui.");
+      setRequestVersion((current) => current + 1);
+    } catch (error) {
+      setUpdateNotice(
+        error instanceof Error ? error.message : "Gagal memperbarui status Closing.",
+      );
+    } finally {
+      setUpdatingOrderId("");
+    }
+  };
   const handleShippingStatusChange = async (
     orderId: string,
     shippingStatus: string,
@@ -1032,6 +1284,9 @@ export function OrdersTable({
     setDateSelection({ filter: "all", start: "", end: "" });
     setSourceFilter("all");
     setSourceSlugFilter("all");
+    setFollowUpFilter("all");
+    setCsClosingFilter("all");
+    setAssignedCsFilter("all");
     setPage(1);
   };
   const crmUrls = useMemo(
@@ -1145,6 +1400,29 @@ export function OrdersTable({
           </Button>
         </div>
       )}
+      {csMeta.unlinkedFallback && (
+        <div
+          className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900"
+          role="status"
+        >
+          Akun CS ini belum ditautkan ke nomor WhatsApp di Pengaturan → Nomor WhatsApp. Menampilkan seluruh pesanan sementara agar tidak ada order terlewat.
+        </div>
+      )}
+      {csMeta.overflowCount > 0 && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-900"
+          role="status"
+        >
+          <span>
+            {csMeta.overflowCount} order masuk saat kuota harian semua CS penuh (overflow).
+          </span>
+          {csMeta.canReassign && (
+            <a href="/admin/settings/whatsapp" className="font-semibold underline underline-offset-4">
+              Atur kuota & nomor backup
+            </a>
+          )}
+        </div>
+      )}
       <section
         className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4"
         aria-label="Ringkasan order"
@@ -1233,6 +1511,79 @@ export function OrdersTable({
             </button>
           );
         })}
+        <span className="mx-1 hidden h-6 w-px self-center bg-slate-200 sm:inline-block" aria-hidden="true" />
+        <button
+          type="button"
+          aria-pressed={followUpFilter === "unfollowed"}
+          onClick={() => {
+            setFollowUpFilter((current) => (current === "unfollowed" ? "all" : "unfollowed"));
+            setPage(1);
+          }}
+          className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+            followUpFilter === "unfollowed"
+              ? "border-amber-700 bg-amber-700 text-white"
+              : "border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100"
+          }`}
+        >
+          Belum FU
+          <span
+            className={`min-w-5 rounded-full px-1.5 py-0.5 text-xs ${
+              followUpFilter === "unfollowed"
+                ? "bg-white/20 text-white"
+                : "bg-amber-200/70 text-amber-900"
+            }`}
+          >
+            {csCounts.unfollowed}
+          </span>
+        </button>
+        <button
+          type="button"
+          aria-pressed={followUpFilter === "followed"}
+          onClick={() => {
+            setFollowUpFilter((current) => (current === "followed" ? "all" : "followed"));
+            setPage(1);
+          }}
+          className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+            followUpFilter === "followed"
+              ? "border-emerald-700 bg-emerald-700 text-white"
+              : "border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+          }`}
+        >
+          Sudah FU
+          <span
+            className={`min-w-5 rounded-full px-1.5 py-0.5 text-xs ${
+              followUpFilter === "followed"
+                ? "bg-white/20 text-white"
+                : "bg-emerald-200/70 text-emerald-900"
+            }`}
+          >
+            {csCounts.followed}
+          </span>
+        </button>
+        <button
+          type="button"
+          aria-pressed={csClosingFilter === "closed"}
+          onClick={() => {
+            setCsClosingFilter((current) => (current === "closed" ? "all" : "closed"));
+            setPage(1);
+          }}
+          className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+            csClosingFilter === "closed"
+              ? "border-emerald-800 bg-emerald-800 text-white"
+              : "border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50"
+          }`}
+        >
+          Closing
+          <span
+            className={`min-w-5 rounded-full px-1.5 py-0.5 text-xs ${
+              csClosingFilter === "closed"
+                ? "bg-white/20 text-white"
+                : "bg-emerald-100 text-emerald-800"
+            }`}
+          >
+            {csCounts.closed}
+          </span>
+        </button>
       </nav>
 
       {selectedOrderIds.length > 0 && (
@@ -1395,6 +1746,24 @@ export function OrdersTable({
                 ]}
               />
             </FilterField>
+            {csOptions && csOptions.length > 0 && (
+              <FilterField label="CS tertugas" htmlFor="filter-cs" size="sm">
+                <FilterSelect
+                  id="filter-cs"
+                  icon={Users}
+                  value={assignedCsFilter}
+                  onValueChange={(value) => {
+                    setAssignedCsFilter(value);
+                    setPage(1);
+                  }}
+                  options={[
+                    { value: "all", label: "Semua CS" },
+                    ...csOptions,
+                    { value: "unassigned", label: "Belum di-assign" },
+                  ]}
+                />
+              </FilterField>
+            )}
             </div>
             <Button variant="outline" onClick={resetFilters} disabled={!hasFilters}>
               <RotateCcw aria-hidden="true" /> Reset
@@ -1402,7 +1771,21 @@ export function OrdersTable({
             <ExportCsvButton
               kind="orders"
               query={new URLSearchParams(
-                orderListQuery({ search: searchTerm, shippingFilter, paymentFilter, dateSelection, sourceFilter, sourceSlugFilter }, 1, false),
+                orderListQuery(
+                  {
+                    search: searchTerm,
+                    shippingFilter,
+                    paymentFilter,
+                    dateSelection,
+                    sourceFilter,
+                    sourceSlugFilter,
+                    followUpFilter,
+                    csClosingFilter,
+                    assignedCsFilter,
+                  },
+                  1,
+                  false,
+                ),
               )}
               title="Semua order dengan filter ini, satu baris per produk"
             />
@@ -1474,6 +1857,9 @@ export function OrdersTable({
                       <OrderPaymentLine order={order} />
                       <OrderSourceLine order={order} />
                     </div>
+                    <div className="mt-1.5">
+                      <CsStatusBadges order={order} />
+                    </div>
                   </div>
                   <OrderActionMenu
                     order={order}
@@ -1483,6 +1869,7 @@ export function OrdersTable({
                     onDelete={(id) => void deleteOrders([id])}
                     onShippingStatusChange={(id, status) => void handleShippingStatusChange(id, status)}
                     onRefreshScoring={(id) => void handleRefreshScoring(id)}
+                    onCsClosingChange={(id, status) => void handleCsClosingChange(id, status)}
                   />
                 </div>
 
@@ -1658,7 +2045,10 @@ export function OrdersTable({
                     </TableCell>
                     <TableCell className="px-4 py-4">
                       {/* The sticky Aksi column covers anything wider. */}
-                      <div className="w-80 whitespace-normal">{renderCrmActions(order)}</div>
+                      <div className="w-80 space-y-1.5 whitespace-normal">
+                        <CsStatusBadges order={order} />
+                        {renderCrmActions(order)}
+                      </div>
                     </TableCell>
                     <TableCell className="sticky right-0 z-10 bg-white px-4 py-4 text-right shadow-[-8px_0_12px_-10px_rgba(15,23,42,0.25)]">
                       <OrderActionMenu
@@ -1669,6 +2059,7 @@ export function OrdersTable({
                         onDelete={(id) => void deleteOrders([id])}
                         onShippingStatusChange={(id, status) => void handleShippingStatusChange(id, status)}
                         onRefreshScoring={(id) => void handleRefreshScoring(id)}
+                        onCsClosingChange={(id, status) => void handleCsClosingChange(id, status)}
                       />
                     </TableCell>
                   </TableRow>

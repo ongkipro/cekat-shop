@@ -14,6 +14,8 @@ function fixture() {
   for (const name of readdirSync(dir).filter(n => n.endsWith('.sql')).sort())
     for (const sql of splitMigrationStatements(readFileSync(new URL(name, dir), 'utf8'))) sqlite.exec(sql);
   sqlite.exec(`INSERT INTO stores (id,name,slug,created_at) VALUES (1,'Test','test','2026-01-01');
+    INSERT INTO admin_credentials (username,password_hash,role,must_change_password,updated_at)
+    VALUES ('operator-a','hash','customer_service',0,'2026-01-01');
     INSERT INTO orders (id,store_id,order_number,customer_name,customer_phone,address,province,city,district,total_amount,payment_method,shipping_status,created_at)
     VALUES (1,1,'TEST-1','Test','080000000000','Test','P','C','D',100,'cod','pending','2026-01-01'),
            (2,1,'TEST-2','Test','080000000000','Test','P','C','D',100,'cod','abandoned','2026-01-01');`);

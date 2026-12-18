@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { jsonError } from '../../../../lib/api.ts';
+import { csOrderScopePredicate, resolveCsScope } from '../../../../lib/cs-scope.ts';
 import { getRuntimeEnv } from '../../../../lib/env.ts';
 import {
   buildOrderCsv,
@@ -28,9 +29,13 @@ export const GET: APIRoute = async ({ url, locals }) => {
   if (!scope.ok) return jsonError(scope.error, scope.status, scope.code ? { code: scope.code } : undefined);
 
   try {
+    const csScope = await resolveCsScope(database, locals.admin);
+    const scopePred = csOrderScopePredicate(csScope, kind === 'orders' ? '' : 'o.');
+    const scopedSql = scopePred ? `${scope.sql} AND ${scopePred.sql}` : scope.sql;
+    const scopedParams = scopePred ? [...scope.params, ...scopePred.params] : scope.params;
     const result = await database
-      .prepare(orderExportSql(scope.sql))
-      .bind(...scope.params, ORDER_EXPORT_ROW_LIMIT + 1)
+      .prepare(orderExportSql(scopedSql))
+      .bind(...scopedParams, ORDER_EXPORT_ROW_LIMIT + 1)
       .all<OrderExportRow>();
     const rows = result.results ?? [];
     const truncated = rows.length > ORDER_EXPORT_ROW_LIMIT;

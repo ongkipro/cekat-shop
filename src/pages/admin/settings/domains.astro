@@ -1,0 +1,19 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import AdminPageHeader from '../../../components/admin/AdminPageHeader.astro';
+import CustomDomains from '../../../components/admin/CustomDomains';
+
+export const prerender = false;
+---
+
+<AdminLayout title="Custom Domain LP" activeMenu="settings">
+  <div class="space-y-6">
+    <AdminPageHeader
+      title="Custom Domain LP (Anti-Spy)"
+      description="Pasang domain khusus untuk landing page iklan. Mode LP Only memblokir katalog utama, sitemap, robots.txt, dan halaman admin di domain iklan."
+      backHref="/admin/settings"
+      backLabel="Pengaturan"
+    />
+    <CustomDomains client:load />
+  </div>
+</AdminLayout>

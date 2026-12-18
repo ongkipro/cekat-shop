@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react
 import { ImagePlus, LoaderCircle, RefreshCw, Trash2 } from "lucide-react";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
+import { formatWhatsappDisplay } from "../../lib/whatsapp-numbers";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "../ui/input-group";
 import { Textarea } from "../ui/textarea";
 import { DistrictCombobox, type DistrictOption } from "./DistrictCombobox";
@@ -35,6 +37,7 @@ type ProductPayload = {
   google_category_path: string;
   image_url: string;
   is_active: boolean;
+  cs_whatsapp_ids?: number[];
   variants: Array<{
     id?: number | string;
     sku: string;
@@ -67,7 +70,17 @@ type ProductResponse = {
   google_category_path?: string | null;
   image_url: string | null;
   is_active: number | boolean;
+  cs_whatsapp_ids?: number[];
   variants: ProductVariantResponse[];
+};
+type CsWhatsappOption = {
+  id: number;
+  label: string;
+  phone: string;
+  is_active: boolean;
+  daily_lead_limit: number;
+  is_backup: boolean;
+  admin_username: string | null;
 };
 const emptyVariant = (key: string): Variant => ({
   key,
@@ -157,6 +170,8 @@ export function ProductForm({ productId, storeName = "" }: { productId?: string;
   const [variants, setVariants] = useState<Variant[]>(() => [
     emptyVariant("new-0"),
   ]);
+  const [csWhatsappIds, setCsWhatsappIds] = useState<number[]>([]);
+  const [csOptions, setCsOptions] = useState<CsWhatsappOption[]>([]);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
@@ -165,8 +180,21 @@ export function ProductForm({ productId, storeName = "" }: { productId?: string;
   );
 
   useEffect(() => {
-    if (!productId) return;
     const controller = new AbortController();
+    if (!productId) {
+      void fetch("/api/admin/products?limit=1&cs_options=1", {
+        headers: { Accept: "application/json" },
+        signal: controller.signal,
+      })
+        .then(async (response) => {
+          const payload = await response.json().catch(() => ({}));
+          if (response.ok && Array.isArray(payload.cs_whatsapp_options)) {
+            setCsOptions(payload.cs_whatsapp_options as CsWhatsappOption[]);
+          }
+        })
+        .catch(() => {});
+      return () => controller.abort();
+    }
     void fetch(`/api/admin/products?id=${encodeURIComponent(productId)}`, {
       headers: { Accept: "application/json" },
       signal: controller.signal,
@@ -175,6 +203,9 @@ export function ProductForm({ productId, storeName = "" }: { productId?: string;
         const payload = await response.json().catch(() => ({}));
         if (!response.ok || !payload.success)
           throw new Error(payload.error || "Produk gagal dimuat.");
+        if (Array.isArray(payload.cs_whatsapp_options)) {
+          setCsOptions(payload.cs_whatsapp_options as CsWhatsappOption[]);
+        }
         return payload.data as ProductResponse;
       })
       .then((product) => {
@@ -189,6 +220,11 @@ export function ProductForm({ productId, storeName = "" }: { productId?: string;
         }
         setImageUrl(product.image_url || "");
         setActive(product.is_active !== undefined ? Boolean(product.is_active) : true);
+        setCsWhatsappIds(
+          Array.isArray(product.cs_whatsapp_ids)
+            ? product.cs_whatsapp_ids.map(Number).filter((id) => Number.isInteger(id) && id > 0)
+            : [],
+        );
         setVariants(
           Array.isArray(product.variants) && product.variants.length
             ? product.variants.map((variant: ProductVariantResponse) => ({
@@ -334,6 +370,7 @@ export function ProductForm({ productId, storeName = "" }: { productId?: string;
       google_category_path: googleCategory?.detail?.replace(/^\d+ · /, "") ?? "",
       image_url: imageUrl,
       is_active: active,
+      cs_whatsapp_ids: csWhatsappIds,
       variants: payloadVariants,
     };
     try {
@@ -826,6 +863,63 @@ export function ProductForm({ productId, storeName = "" }: { productId?: string;
             ))}
           </div>
         </section>
+
+        {csOptions.length > 0 && (
+          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold text-slate-950">Delegasi CS WhatsApp</h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Pilih CS khusus untuk menangani order produk ini. Kosongkan jika ingin ikut rotasi global semua CS utama.
+                </p>
+              </div>
+              {csWhatsappIds.length > 0 && (
+                <Button type="button" variant="outline" size="sm" onClick={() => setCsWhatsappIds([])}>
+                  Reset ke global
+                </Button>
+              )}
+            </div>
+            <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {csOptions.map((option) => {
+                const checked = csWhatsappIds.includes(option.id);
+                return (
+                  <label
+                    key={option.id}
+                    className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
+                      checked
+                        ? "border-emerald-300 bg-emerald-50/50"
+                        : "border-slate-200 bg-white hover:bg-slate-50"
+                    }`}
+                  >
+                    <Checkbox
+                      checked={checked}
+                      onCheckedChange={(value) => {
+                        setCsWhatsappIds((current) =>
+                          value
+                            ? [...new Set([...current, option.id])]
+                            : current.filter((id) => id !== option.id),
+                        );
+                      }}
+                      className="mt-0.5"
+                    />
+                    <div className="min-w-0 flex-1 text-xs">
+                      <p className="truncate font-semibold text-slate-900">
+                        {option.label || "Tanpa label"}
+                        {option.admin_username ? ` · ${option.admin_username}` : ""}
+                      </p>
+                      <p className="mt-0.5 font-mono text-slate-600">{formatWhatsappDisplay(option.phone)}</p>
+                      <p className="mt-0.5 text-slate-500">
+                        {option.daily_lead_limit > 0 ? `Kuota ${option.daily_lead_limit}/hari` : "Kuota tak terbatas"}
+                        {option.is_backup ? " · Backup" : ""}
+                        {!option.is_active ? " · Nonaktif" : ""}
+                      </p>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          </section>
+        )}
       </div>
       <aside className="xl:sticky xl:top-6 xl:self-start">
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">

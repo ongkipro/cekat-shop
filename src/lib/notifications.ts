@@ -1,4 +1,5 @@
 import type { AdminRole } from "./auth.ts";
+import { csOrderScopePredicate, type CsOrderScope } from "./cs-scope.ts";
 
 export type NotificationType = "order" | "lead" | "payment";
 
@@ -161,16 +162,19 @@ const ABOVE_FLOOR = `n.id > COALESCE(
 export async function countUnreadNotifications(
   database: D1Database,
   operatorUsername: string,
+  csScope?: CsOrderScope,
 ): Promise<number> {
+  const scopePred = csScope ? csOrderScopePredicate(csScope, "o.") : null;
   const row = await database
     .prepare(
       `SELECT COUNT(*) AS unread
          FROM notifications n
+         ${scopePred ? "INNER JOIN orders o ON o.id = n.order_id" : ""}
          LEFT JOIN notification_reads r
            ON r.notification_id = n.id AND r.operator_username = ?
-        WHERE r.notification_id IS NULL AND ${ABOVE_FLOOR}`,
+        WHERE r.notification_id IS NULL AND ${ABOVE_FLOOR}${scopePred ? ` AND ${scopePred.sql}` : ""}`,
     )
-    .bind(operatorUsername, operatorUsername)
+    .bind(operatorUsername, operatorUsername, ...(scopePred ? scopePred.params : []))
     .first<{ unread: number }>();
   return Number(row?.unread || 0);
 }
@@ -179,8 +183,10 @@ export async function listNotifications(
   database: D1Database,
   operatorUsername: string,
   limit = 30,
+  csScope?: CsOrderScope,
 ): Promise<NotificationView[]> {
   const bounded = Math.max(1, Math.min(100, Math.trunc(limit) || 30));
+  const scopePred = csScope ? csOrderScopePredicate(csScope, "o.") : null;
   // Joins `orders` for the CURRENT number and status, which is what the link
   // must follow — a converted lead has been renumbered and has left the
   // abandoned workspace. The stored title/body stay as recorded.
@@ -194,11 +200,11 @@ export async function listNotifications(
          INNER JOIN orders o ON o.id = n.order_id
          LEFT JOIN notification_reads r
            ON r.notification_id = n.id AND r.operator_username = ?
-        WHERE ${ABOVE_FLOOR}
+        WHERE ${ABOVE_FLOOR}${scopePred ? ` AND ${scopePred.sql}` : ""}
         ORDER BY n.id DESC
         LIMIT ?`,
     )
-    .bind(operatorUsername, operatorUsername, bounded)
+    .bind(operatorUsername, operatorUsername, ...(scopePred ? scopePred.params : []), bounded)
     .all<
       NotificationRecord & {
         current_order_number: string;

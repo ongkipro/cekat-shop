@@ -1,11 +1,13 @@
-import { useEffect, useState, type SubmitEvent } from "react";
+import { useEffect, useMemo, useState, type SubmitEvent } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import {
   formatWhatsappDisplay,
   normalizeWhatsappPhone,
+  WHATSAPP_DAILY_LIMIT_MAX,
   WHATSAPP_LABEL_MAX,
   WHATSAPP_NUMBERS_MAX,
   whatsappShareSummary,
+  type AssignableCsOperator,
   type WhatsappNumber,
 } from "../../lib/whatsapp-numbers";
 import { Button } from "../ui/button";
@@ -19,15 +21,21 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { useConfirm } from "./useConfirm";
 
 const ENDPOINT = "/api/admin/whatsapp-numbers";
-const PHONE_HINT = "Nomor Indonesia, contoh 081234567890.";
+const PHONE_HINT = "Nomor Indonesia, contoh 081234567890 (0 = kuota harian tak terbatas).";
+const NO_OPERATOR = "none";
 
-type ApiAnswer = { data?: WhatsappNumber[]; error?: string };
+type ApiAnswer = {
+  data?: WhatsappNumber[];
+  operators?: AssignableCsOperator[];
+  error?: string;
+};
 
-async function send(method: string, body?: unknown): Promise<WhatsappNumber[]> {
+async function send(method: string, body?: unknown): Promise<{ rows: WhatsappNumber[]; operators: AssignableCsOperator[] }> {
   const response = await fetch(ENDPOINT, {
     method,
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
@@ -35,38 +43,60 @@ async function send(method: string, body?: unknown): Promise<WhatsappNumber[]> {
   });
   const answer = (await response.json().catch(() => ({}))) as ApiAnswer;
   if (!response.ok) throw new Error(answer.error || "Permintaan gagal. Coba lagi.");
-  return answer.data ?? [];
+  return { rows: answer.data ?? [], operators: answer.operators ?? [] };
 }
 
 /**
- * Pengaturan → Nomor WhatsApp (PRD A35). The list /thanks rotates COD buyers
- * through. Every server refusal (the 10-number cap, a duplicate, the last
- * active number) is shown in the server's own words.
+ * Pengaturan → Nomor WhatsApp (PRD A35, A48 REQ-283).
+ * Manages up to 30 CS WhatsApp numbers, linked operator accounts, WIB daily
+ * lead limits, and backup overflow flags.
  */
 export default function WhatsappNumbers() {
   const [rows, setRows] = useState<WhatsappNumber[] | null>(null);
+  const [operators, setOperators] = useState<AssignableCsOperator[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
   const [label, setLabel] = useState("");
   const [phone, setPhone] = useState("");
+  const [operatorId, setOperatorId] = useState(NO_OPERATOR);
+  const [dailyLimit, setDailyLimit] = useState("0");
+  const [isBackup, setIsBackup] = useState(false);
   const [phoneError, setPhoneError] = useState<string | null>(null);
+
   const [editing, setEditing] = useState<WhatsappNumber | null>(null);
   const [editLabel, setEditLabel] = useState("");
   const [editPhone, setEditPhone] = useState("");
+  const [editOperatorId, setEditOperatorId] = useState(NO_OPERATOR);
+  const [editDailyLimit, setEditDailyLimit] = useState("0");
+  const [editIsBackup, setEditIsBackup] = useState(false);
   const { confirm, dialog } = useConfirm();
+
+  const operatorItems = useMemo(() => {
+    const map: Record<string, string> = { [NO_OPERATOR]: "Tanpa akun tertaut" };
+    for (const op of operators) {
+      map[String(op.id)] = `${op.username} (${op.role === "customer_service" ? "CS" : op.role})`;
+    }
+    return map;
+  }, [operators]);
 
   useEffect(() => {
     send("GET")
-      .then(setRows)
+      .then((res) => {
+        setRows(res.rows);
+        setOperators(res.operators);
+      })
       .catch((error: Error) => setLoadError(error.message));
   }, []);
 
-  async function run(action: () => Promise<WhatsappNumber[]>) {
+  async function run(action: () => Promise<{ rows: WhatsappNumber[]; operators: AssignableCsOperator[] }>) {
     setBusy(true);
     setMessage(null);
     try {
-      setRows(await action());
+      const res = await action();
+      setRows(res.rows);
+      if (res.operators.length > 0 || operators.length === 0) setOperators(res.operators);
       return true;
     } catch (error) {
       setMessage((error as Error).message);
@@ -83,9 +113,23 @@ export default function WhatsappNumbers() {
       return;
     }
     setPhoneError(null);
-    if (await run(() => send("POST", { label, phone }))) {
+    const parsedLimit = Number.parseInt(dailyLimit || "0", 10);
+    if (
+      await run(() =>
+        send("POST", {
+          label,
+          phone,
+          admin_credential_id: operatorId === NO_OPERATOR ? null : Number(operatorId),
+          daily_lead_limit: Number.isFinite(parsedLimit) ? parsedLimit : 0,
+          is_backup: isBackup,
+        }),
+      )
+    ) {
       setLabel("");
       setPhone("");
+      setOperatorId(NO_OPERATOR);
+      setDailyLimit("0");
+      setIsBackup(false);
     }
   }
 
@@ -96,7 +140,19 @@ export default function WhatsappNumbers() {
       setMessage(PHONE_HINT);
       return;
     }
-    if (await run(() => send("PATCH", { id: editing.id, label: editLabel, phone: editPhone }))) {
+    const parsedLimit = Number.parseInt(editDailyLimit || "0", 10);
+    if (
+      await run(() =>
+        send("PATCH", {
+          id: editing.id,
+          label: editLabel,
+          phone: editPhone,
+          admin_credential_id: editOperatorId === NO_OPERATOR ? null : Number(editOperatorId),
+          daily_lead_limit: Number.isFinite(parsedLimit) ? parsedLimit : 0,
+          is_backup: editIsBackup,
+        }),
+      )
+    ) {
       setEditing(null);
     }
   }
@@ -132,10 +188,13 @@ export default function WhatsappNumbers() {
     <div className="space-y-4">
       <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 p-5 md:p-6">
-          <p className="text-sm font-semibold text-slate-900">{whatsappShareSummary(active)}</p>
+          <p className="text-sm font-semibold text-slate-900">
+            {whatsappShareSummary(active)} · {rows.length}/{WHATSAPP_NUMBERS_MAX} slot
+          </p>
           <p className="mt-1 text-xs leading-5 text-slate-500">
-            Setiap order tetap di nomor yang sama walau halaman dibuka ulang, jadi pembagiannya rata dalam jumlah
-            banyak, bukan bergantian satu per satu. Nomor pertama yang aktif juga dipakai di halaman kontak.
+            Atur akun CS tertaut, kuota order harian WIB (0 = tak terbatas; lead tertinggal tidak memotong kuota),
+            dan status nomor cadangan (backup) untuk menampung order saat kuota CS utama penuh. Delegasi per produk
+            diatur di formulir produk.
           </p>
         </div>
 
@@ -143,51 +202,82 @@ export default function WhatsappNumbers() {
           <p className="p-5 text-sm text-slate-500 md:p-6">Belum ada nomor — tambahkan nomor CS pertama.</p>
         ) : (
           <ul className="divide-y divide-slate-100">
-            {rows.map((row) => (
-              <li key={row.id} className="flex flex-wrap items-center gap-3 p-4 md:px-6">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-slate-900">
-                    {row.label || "Tanpa label"}
-                  </p>
-                  <p className="font-mono text-sm text-slate-600">{formatWhatsappDisplay(row.phone)}</p>
-                </div>
-                <span className="text-xs text-slate-500">
-                  {row.is_active ? whatsappShareLabel(active) : "Nonaktif"}
-                </span>
-                <Switch
-                  checked={row.is_active}
-                  disabled={busy}
-                  aria-label={`${row.is_active ? "Nonaktifkan" : "Aktifkan"} ${formatWhatsappDisplay(row.phone)}`}
-                  onCheckedChange={(checked) =>
-                    run(() => send("PATCH", { id: row.id, is_active: checked }))
-                  }
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-lg"
-                  disabled={busy}
-                  aria-label={`Ubah ${formatWhatsappDisplay(row.phone)}`}
-                  onClick={() => {
-                    setEditing(row);
-                    setEditLabel(row.label);
-                    setEditPhone(formatWhatsappDisplay(row.phone));
-                  }}
-                >
-                  <Pencil aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-lg"
-                  disabled={busy}
-                  aria-label={`Hapus ${formatWhatsappDisplay(row.phone)}`}
-                  onClick={() => remove(row)}
-                >
-                  <Trash2 aria-hidden="true" />
-                </Button>
-              </li>
-            ))}
+            {rows.map((row) => {
+              const used = row.today_count ?? 0;
+              const capped = row.daily_lead_limit > 0 && used >= row.daily_lead_limit;
+              return (
+                <li key={row.id} className="flex flex-wrap items-center gap-3 p-4 md:px-6">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate text-sm font-semibold text-slate-900">
+                        {row.label || "Tanpa label"}
+                      </p>
+                      {row.is_backup && (
+                        <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200">
+                          Backup
+                        </span>
+                      )}
+                      {row.admin_username && (
+                        <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+                          Akun: {row.admin_username}
+                        </span>
+                      )}
+                    </div>
+                    <p className="font-mono text-sm text-slate-600">{formatWhatsappDisplay(row.phone)}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span
+                      className={
+                        capped
+                          ? "rounded-full bg-rose-50 px-2.5 py-0.5 font-medium text-rose-800 ring-1 ring-inset ring-rose-200"
+                          : "rounded-full bg-slate-100 px-2.5 py-0.5 font-medium text-slate-700"
+                      }
+                    >
+                      Hari ini: {used}
+                      {row.daily_lead_limit > 0 ? ` / ${row.daily_lead_limit}` : " (tak terbatas)"}
+                    </span>
+                    {!row.is_active && <span className="text-slate-500">Nonaktif</span>}
+                  </div>
+                  <Switch
+                    checked={row.is_active}
+                    disabled={busy}
+                    aria-label={`${row.is_active ? "Nonaktifkan" : "Aktifkan"} ${formatWhatsappDisplay(row.phone)}`}
+                    onCheckedChange={(checked) =>
+                      run(() => send("PATCH", { id: row.id, is_active: checked }))
+                    }
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-lg"
+                    disabled={busy}
+                    aria-label={`Ubah ${formatWhatsappDisplay(row.phone)}`}
+                    onClick={() => {
+                      setEditing(row);
+                      setEditLabel(row.label);
+                      setEditPhone(formatWhatsappDisplay(row.phone));
+                      setEditOperatorId(
+                        row.admin_credential_id ? String(row.admin_credential_id) : NO_OPERATOR,
+                      );
+                      setEditDailyLimit(String(row.daily_lead_limit ?? 0));
+                      setEditIsBackup(Boolean(row.is_backup));
+                    }}
+                  >
+                    <Pencil aria-hidden="true" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-lg"
+                    disabled={busy}
+                    aria-label={`Hapus ${formatWhatsappDisplay(row.phone)}`}
+                    onClick={() => remove(row)}
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                </li>
+              );
+            })}
           </ul>
         )}
 
@@ -200,13 +290,13 @@ export default function WhatsappNumbers() {
 
       <form onSubmit={add} noValidate className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
         <p className="mb-4 text-sm font-semibold text-slate-900">Tambah nomor</p>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-[1fr_1fr_auto] md:items-end">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
           <label className="block">
             <span className="mb-1.5 block text-xs font-semibold text-slate-700">Label (opsional)</span>
             <Input
               value={label}
               maxLength={WHATSAPP_LABEL_MAX}
-              placeholder="Contoh: CS Sore"
+              placeholder="Contoh: CS Rani"
               onChange={(event) => setLabel(event.target.value)}
             />
           </label>
@@ -222,6 +312,43 @@ export default function WhatsappNumbers() {
               className="font-mono"
               onChange={(event) => setPhone(event.target.value)}
             />
+          </label>
+          <div className="block">
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700">Akun CS tertaut</span>
+            <Select
+              value={operatorId}
+              items={operatorItems}
+              onValueChange={(value) => setOperatorId(value ?? NO_OPERATOR)}
+            >
+              <SelectTrigger className="w-full" aria-label="Pilih akun operator CS">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(operatorItems).map(([value, text]) => (
+                  <SelectItem key={value} value={value}>
+                    {text}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700">Kuota harian (WIB)</span>
+            <Input
+              type="number"
+              inputMode="numeric"
+              min="0"
+              max={WHATSAPP_DAILY_LIMIT_MAX}
+              step="1"
+              value={dailyLimit}
+              onChange={(event) => setDailyLimit(event.target.value)}
+            />
+          </label>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <label className="flex items-center gap-2.5 text-xs font-medium text-slate-700">
+            <Switch checked={isBackup} disabled={busy} onCheckedChange={setIsBackup} />
+            <span>Nomor cadangan (backup, dipakai saat semua CS utama mencapai kuota harian)</span>
           </label>
           <Button type="submit" disabled={busy || full}>
             <Plus aria-hidden="true" />
@@ -253,6 +380,41 @@ export default function WhatsappNumbers() {
                 onChange={(event) => setEditPhone(event.target.value)}
               />
             </label>
+            <div className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-slate-700">Akun CS tertaut</span>
+              <Select
+                value={editOperatorId}
+                items={operatorItems}
+                onValueChange={(value) => setEditOperatorId(value ?? NO_OPERATOR)}
+              >
+                <SelectTrigger className="w-full" aria-label="Pilih akun operator CS">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(operatorItems).map(([value, text]) => (
+                    <SelectItem key={value} value={value}>
+                      {text}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-slate-700">Kuota harian WIB (0 = tak terbatas)</span>
+              <Input
+                type="number"
+                inputMode="numeric"
+                min="0"
+                max={WHATSAPP_DAILY_LIMIT_MAX}
+                step="1"
+                value={editDailyLimit}
+                onChange={(event) => setEditDailyLimit(event.target.value)}
+              />
+            </label>
+            <label className="flex items-center gap-2.5 text-xs font-medium text-slate-700">
+              <Switch checked={editIsBackup} disabled={busy} onCheckedChange={setEditIsBackup} />
+              <span>Jadikan nomor backup (overflow)</span>
+            </label>
             <DialogFooter>
               <DialogClose asChild>
                 <Button type="button" variant="outline">Batal</Button>
@@ -265,9 +427,4 @@ export default function WhatsappNumbers() {
       {dialog}
     </div>
   );
-}
-
-function whatsappShareLabel(active: number) {
-  if (active <= 1) return "Semua order";
-  return `±${new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 }).format(100 / active)}%`;
 }

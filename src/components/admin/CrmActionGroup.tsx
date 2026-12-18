@@ -8,10 +8,9 @@ import { Textarea } from '../ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
 
 const FOLLOW_UP_SAVED = 'adsbook:follow-up-saved';
-// WhatsApp green for a step still to send, grey once sent. The text is a dark
-// green, not white: white on #25D366 is about 2:1, too faint to read.
-const WA_TODO = 'border-[#1fb957] bg-[#25D366] text-[#06331a] hover:bg-[#1fc15c] hover:text-[#06331a]';
-const WA_DONE = 'border-slate-200 bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-600';
+// REQ-280: white for an incomplete follow-up step (`waTodo`), solid accessible
+// emerald-700 with white text once sent (`waDone`, >= 5.4:1 contrast). Both
+// live as shadcn `Button` variants in `src/components/ui/button.tsx`.
 
 /**
  * Ten step chips, two rows of five. The order list hands each panel its
@@ -126,10 +125,10 @@ export function CrmActionGroup({ orderId, crmUrls, initialRows }: {
           const done = Boolean(rows?.find(entry => entry.step === step.key)?.completed);
           const url = crmUrls[step.key];
           const title = `${step.title}${done ? ' · sudah dilakukan' : ''}`;
-          // Done reads as grey, not an icon: a check does not fit a fifth of the column.
+          // Done reads as solid emerald-700, todo as white: a check does not fit a fifth of the column.
           const label = <><span className="truncate">{step.label}</span>{done && <span className="sr-only"> (selesai)</span>}</>;
           return url && rows
-            ? <a key={step.key} href={url} target="_blank" rel="noopener noreferrer" aria-busy={recording.includes(step.key)} title={title} className={cn(buttonVariants({ size: 'sm', variant: 'outline' }), chip, done ? WA_DONE : WA_TODO)} onClick={() => void record(step)}>{label}</a>
+            ? <a key={step.key} href={url} target="_blank" rel="noopener noreferrer" aria-busy={recording.includes(step.key)} title={title} className={cn(buttonVariants({ size: 'sm', variant: done ? 'waDone' : 'waTodo' }), chip)} onClick={() => void record(step)}>{label}</a>
             : <Button key={step.key} size="sm" variant="outline" className={chip} disabled title={rows ? `${step.title} · template atau nomor belum ada` : 'Memuat…'}>{label}</Button>;
         })}
       </div>}

@@ -48,6 +48,7 @@ const ADMIN_PAGE_ROUTES = [
   '/admin/settings/crm',
   '/admin/settings/plugins',
   '/admin/settings/whatsapp',
+  '/admin/settings/domains',
   '/admin/status',
   '/admin/docs',
 ] as const;
@@ -69,6 +70,7 @@ const ADMIN_API_ROUTES = [
   '/api/admin/expeditions',
   '/api/admin/rules',
   '/api/admin/settings/developer',
+  '/api/admin/settings/domains',
   '/api/admin/ads',
   '/api/admin/media',
   '/api/admin/upload-r2',

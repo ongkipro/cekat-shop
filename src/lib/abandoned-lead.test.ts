@@ -270,7 +270,7 @@ test("convert rejects a missing lead before resolving a provider quote", async (
         courier_code: "jne",
       }),
     }),
-    locals: { runtimeEnv: { OMS_DB: database }, admin: { username: "cs" } },
+    locals: { runtimeEnv: { OMS_DB: database }, admin: { credentialId: 1, username: "cs", role: "owner", mustChangePassword: false } },
   } as never);
 
   assert.equal(response.status, 404);
@@ -306,7 +306,7 @@ test("convert rejects oversized provider inputs before any database or provider 
           ...overrides,
         }),
       }),
-      locals: { runtimeEnv: { OMS_DB: database }, admin: { username: "cs" } },
+      locals: { runtimeEnv: { OMS_DB: database }, admin: { credentialId: 1, username: "cs", role: "owner", mustChangePassword: false } },
     } as never);
     assert.equal(response.status, 422);
   }

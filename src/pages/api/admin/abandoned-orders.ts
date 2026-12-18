@@ -7,6 +7,7 @@ import {
   type LeadFollowUpStatus,
 } from "../../../lib/abandoned-lead.ts";
 import { jsonError, jsonOk } from "../../../lib/api.ts";
+import { csOrderScopePredicate, isOrderInCsScope, resolveCsScope } from "../../../lib/cs-scope.ts";
 import { abandonedListFilter } from "../../../lib/order-list-filter.ts";
 import { selectQuotedRate } from "../../../lib/courier-rules.ts";
 import { getRuntimeEnv } from "../../../lib/env.ts";
@@ -42,6 +43,9 @@ type AbandonedLeadListRow = {
   created_at: string;
   source_page_path: string | null;
   source_slug: string | null;
+  assigned_whatsapp_id: number | null;
+  assigned_cs_name: string | null;
+  assigned_whatsapp_phone: string | null;
   product_id: number | null;
   product_title: string | null;
   variant_id: number | null;
@@ -94,10 +98,18 @@ export const GET: APIRoute = async ({ url, locals }) => {
   if (!filter.ok) return jsonError(filter.error, filter.status);
   const { conditions, params } = filter;
   const withSourceOptions = url.searchParams.get("source_options") === "1";
-  const where = `WHERE ${conditions.join(" AND ")}`;
-  const offset = (page - 1) * limit;
 
   try {
+    const csScope = await resolveCsScope(database, locals.admin);
+    const scopePred = csOrderScopePredicate(csScope, "o.");
+    const bareScopePred = csOrderScopePredicate(csScope);
+    if (scopePred) {
+      conditions.push(scopePred.sql);
+      params.push(...scopePred.params);
+    }
+    const where = `WHERE ${conditions.join(" AND ")}`;
+    const offset = (page - 1) * limit;
+
     const [countResult, rowsResult, statusResult, productResult, warehouseResult, labelResult, facetResult] = await database.batch([
       database.prepare(
         `SELECT COUNT(DISTINCT o.id) AS total_items
@@ -113,6 +125,7 @@ export const GET: APIRoute = async ({ url, locals }) => {
            o.total_amount, o.lead_follow_up_status, o.lead_followed_up_at,
            o.lead_followed_up_by, o.lead_follow_up_note, o.created_at,
            o.source_page_path, o.source_slug,
+           o.assigned_whatsapp_id, o.assigned_cs_name, o.assigned_whatsapp_phone,
            p.id AS product_id, p.title AS product_title,
            pv.id AS variant_id, pv.title AS variant_title,
            oi.quantity, oi.unit_price
@@ -130,9 +143,9 @@ export const GET: APIRoute = async ({ url, locals }) => {
       database.prepare(
         `SELECT lead_follow_up_status AS status, COUNT(*) AS count
          FROM orders
-         WHERE shipping_status = 'abandoned'
+         WHERE shipping_status = 'abandoned'${bareScopePred ? ` AND ${bareScopePred.sql}` : ""}
          GROUP BY lead_follow_up_status`,
-      ),
+      ).bind(...(bareScopePred?.params ?? [])),
       database.prepare(
         `SELECT
            p.id AS product_id, p.title AS product_title,
@@ -195,6 +208,9 @@ export const GET: APIRoute = async ({ url, locals }) => {
           source_page_path: row.source_page_path,
           source_slug: row.source_slug,
           source_label: row.source_slug ? sourceLabels.get(row.source_slug)?.label ?? row.source_slug : null,
+          assigned_whatsapp_id: row.assigned_whatsapp_id == null ? null : Number(row.assigned_whatsapp_id),
+          assigned_cs_name: row.assigned_cs_name ?? null,
+          assigned_whatsapp_phone: row.assigned_whatsapp_phone ?? null,
         };
       }),
       ...(withSourceOptions ? { source_options: sourceFilterOptions(facets, sourceLabels) } : {}),
@@ -231,14 +247,31 @@ export const GET: APIRoute = async ({ url, locals }) => {
 };
 
 export const PATCH: APIRoute = async ({ request, locals }) => {
+  if (!locals.admin) return jsonError("Unauthorized", 401);
+  if (!["owner", "admin", "customer_service"].includes(locals.admin.role)) {
+    return jsonError("Akses ditolak.", 403);
+  }
   const database = databaseFrom(locals);
   if (!database) return jsonError("Database order belum tersedia.", 503);
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return jsonError("Payload tidak valid.", 400);
   const orderId = Number(body.order_id);
+  if (!Number.isSafeInteger(orderId) || orderId <= 0) {
+    return jsonError("ID pesanan tertinggal tidak valid.", 400);
+  }
   const variantId = body.variant_id === undefined ? undefined : Number(body.variant_id);
   const quantity = body.quantity === undefined ? undefined : Number(body.quantity);
   try {
+    const csScope = await resolveCsScope(database, locals.admin);
+    if (csScope.restricted) {
+      const leadScopeRow = await database
+        .prepare("SELECT assigned_cs_id, assigned_whatsapp_id FROM orders WHERE id = ? AND shipping_status = 'abandoned' LIMIT 1")
+        .bind(orderId)
+        .first<{ assigned_cs_id: number | null; assigned_whatsapp_id: number | null }>();
+      if (!leadScopeRow || !isOrderInCsScope(csScope, leadScopeRow)) {
+        return jsonError("Pesanan tertinggal tidak ditemukan.", 404);
+      }
+    }
     const updated = await updateAbandonedLead(database, orderId, {
       customerName:
         typeof body.customer_name === "string" ? body.customer_name : undefined,
@@ -264,6 +297,10 @@ export const PATCH: APIRoute = async ({ request, locals }) => {
 };
 
 export const POST: APIRoute = async ({ request, locals }) => {
+  if (!locals.admin) return jsonError("Unauthorized", 401);
+  if (!["owner", "admin", "customer_service"].includes(locals.admin.role)) {
+    return jsonError("Akses ditolak.", 403);
+  }
   const database = databaseFrom(locals);
   if (!database) return jsonError("Database order belum tersedia.", 503);
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -299,6 +336,16 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
   try {
     await assertAbandonedLeadExists(database, orderId);
+    const csScope = await resolveCsScope(database, locals.admin);
+    if (csScope.restricted) {
+      const leadScopeRow = await database
+        .prepare("SELECT assigned_cs_id, assigned_whatsapp_id FROM orders WHERE id = ? AND shipping_status = 'abandoned' LIMIT 1")
+        .bind(orderId)
+        .first<{ assigned_cs_id: number | null; assigned_whatsapp_id: number | null }>();
+      if (!leadScopeRow || !isOrderInCsScope(csScope, leadScopeRow)) {
+        return jsonError("Pesanan tertinggal tidak ditemukan.", 404);
+      }
+    }
     // Conversion always creates a COD order, so it answers to the same
     // province policy checkout does; the CS console is not a way around it.
     if (

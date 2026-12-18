@@ -6,6 +6,7 @@ import {
 } from "./payment-fee-policy.ts";
 import { paymentBrandLabel } from "./payment-brand.ts";
 import { buildOrderNotification, recordNotification } from "./notifications.ts";
+import { resolveCsAssignment, type CsAssignmentDecision } from "./cs-assignment.ts";
 import { isValidWa62, normalizePhone } from "./validation.ts";
 
 export type PersistOrderInput = {
@@ -30,7 +31,26 @@ export type PersistOrderInput = {
   adClickIds?: string;
   metaRequestContext?: string;
   sourcePagePath?: string;
+  sourceHost?: string | null;
 };
+
+/**
+ * Normalizes a request hostname for `orders.source_host`: lowercase, stripped
+ * of optional port and trailing dot, bounded to 255 chars, null when invalid.
+ */
+export function normalizeSourceHost(rawHost: string | null | undefined): string | null {
+  const trimmed = String(rawHost || "")
+    .trim()
+    .toLowerCase();
+  if (!trimmed || trimmed.length > 255) return null;
+  // Strip optional trailing :port only when digits follow, then trailing dot.
+  const withoutPort = trimmed.replace(/:\d+$/, "").replace(/\.+$/, "");
+  if (!withoutPort || withoutPort.length > 255) return null;
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/.test(withoutPort)) {
+    return null;
+  }
+  return withoutPort;
+}
 
 export type PersistedOrder = {
   id: number;
@@ -46,6 +66,11 @@ export type PersistedOrder = {
   sellerBankName?: string;
   sellerAccountHolder?: string;
   sellerAccountNumber?: string;
+  assignedWhatsappId?: number;
+  assignedCsId?: number;
+  assignedCsName?: string;
+  assignedWhatsappPhone?: string;
+  csAssignmentOverflow?: boolean;
   created: boolean;
 };
 
@@ -68,6 +93,11 @@ type CanonicalOrderRow = {
   seller_bank_name: string | null;
   seller_account_holder: string | null;
   seller_account_number: string | null;
+  assigned_whatsapp_id?: number | null;
+  assigned_cs_id?: number | null;
+  assigned_cs_name?: string | null;
+  assigned_whatsapp_phone?: string | null;
+  cs_assignment_overflow?: number | null;
 };
 
 function normalizeFingerprintText(value: string | undefined) {
@@ -128,6 +158,11 @@ function persistedOrderFromRow(
     sellerBankName: row.seller_bank_name || undefined,
     sellerAccountHolder: row.seller_account_holder || undefined,
     sellerAccountNumber: row.seller_account_number || undefined,
+    assignedWhatsappId: row.assigned_whatsapp_id ? Number(row.assigned_whatsapp_id) : undefined,
+    assignedCsId: row.assigned_cs_id ? Number(row.assigned_cs_id) : undefined,
+    assignedCsName: row.assigned_cs_name || undefined,
+    assignedWhatsappPhone: row.assigned_whatsapp_phone || undefined,
+    csAssignmentOverflow: Number(row.cs_assignment_overflow || 0) === 1,
     created,
   };
 }
@@ -143,7 +178,9 @@ async function findCanonicalOrder(
       `SELECT o.id, o.order_number, o.public_status_token, o.total_amount,
               oi.unit_price, o.cod_service_fee, o.cod_service_fee_vat,
               o.cod_fee_bearer, o.seller_bank_account_id, o.seller_bank_code,
-              o.seller_bank_name, o.seller_account_holder, o.seller_account_number
+              o.seller_bank_name, o.seller_account_holder, o.seller_account_number,
+              o.assigned_whatsapp_id, o.assigned_cs_id, o.assigned_cs_name,
+              o.assigned_whatsapp_phone, o.cs_assignment_overflow
        FROM orders o
        INNER JOIN order_items oi ON oi.order_id = o.id
        WHERE (
@@ -249,6 +286,7 @@ export type RecordAbandonedOrderInput = {
   variantId?: number;
   /** The page the lead was captured on (PRD A36), already clipped. */
   sourcePagePath?: string | null;
+  sourceHost?: string | null;
   /**
    * The buyer's Meta identity and ad click ids at capture (audit F-5). A lead
    * CS later converts becomes a Purchase sent from an admin request, which
@@ -282,22 +320,23 @@ export async function recordAbandonedOrder(
   const selectedVariant = input.variantId && input.variantId > 0
     ? await database
         .prepare(
-          `SELECT pv.id, pv.price
+          `SELECT pv.id, pv.price, pv.product_id
            FROM product_variants pv
            INNER JOIN products p ON p.id = pv.product_id
            WHERE pv.id = ? AND p.is_active = 1
            LIMIT 1`,
         )
         .bind(input.variantId)
-        .first<{ id: number; price: number }>()
+        .first<{ id: number; price: number; product_id?: number }>()
     : null;
   const totalAmount = selectedVariant
     ? Math.max(0, Math.round(Number(selectedVariant.price) || 0))
     : 0;
   const createdAt = new Date().toISOString();
+  const sourceHost = normalizeSourceHost(input.sourceHost);
   const existing = await database
     .prepare(
-      `SELECT id, order_number
+      `SELECT id, order_number, assigned_whatsapp_id
        FROM orders
        WHERE customer_phone = ?
          AND shipping_status = 'abandoned'
@@ -306,7 +345,19 @@ export async function recordAbandonedOrder(
        LIMIT 1`,
     )
     .bind(customerPhone)
-    .first<{ id: number; order_number: string }>();
+    .first<{ id: number; order_number: string; assigned_whatsapp_id?: number | null }>();
+
+  let leadAssignment: CsAssignmentDecision | null = null;
+  if (!existing || !existing.assigned_whatsapp_id) {
+    try {
+      leadAssignment = await resolveCsAssignment(
+        database,
+        selectedVariant?.product_id ? [Number(selectedVariant.product_id)] : [],
+      );
+    } catch {
+      leadAssignment = null;
+    }
+  }
 
   if (existing) {
     const statements = [database
@@ -320,8 +371,13 @@ export async function recordAbandonedOrder(
              shipping_status = 'abandoned',
              created_at = ?,
              source_page_path = COALESCE(source_page_path, ?),
+             source_host = COALESCE(source_host, ?),
              meta_request_context = COALESCE(?, meta_request_context),
-             ad_click_ids = COALESCE(?, ad_click_ids)
+             ad_click_ids = COALESCE(?, ad_click_ids),
+             assigned_whatsapp_id = COALESCE(assigned_whatsapp_id, ?),
+             assigned_cs_id = COALESCE(assigned_cs_id, ?),
+             assigned_cs_name = COALESCE(assigned_cs_name, ?),
+             assigned_whatsapp_phone = COALESCE(assigned_whatsapp_phone, ?)
          WHERE id = ? AND shipping_status = 'abandoned'`,
       )
       .bind(
@@ -331,8 +387,13 @@ export async function recordAbandonedOrder(
         totalAmount,
         createdAt,
         input.sourcePagePath || null,
+        sourceHost,
         input.metaRequestContext || null,
         input.adClickIds || null,
+        leadAssignment?.whatsappId ?? null,
+        leadAssignment?.csId ?? null,
+        leadAssignment?.csName ?? null,
+        leadAssignment?.phone ?? null,
         existing.id,
       )
     ];
@@ -373,7 +434,9 @@ export async function recordAbandonedOrder(
           payment_method, payment_status, shipping_status,
           total_amount, shipping_cost, discount_amount, cod_service_fee,
           cod_service_fee_vat, cod_fee_bearer, created_at, source_page_path,
-          meta_request_context, ad_click_ids
+          source_host, meta_request_context, ad_click_ids,
+          assigned_whatsapp_id, assigned_cs_id, assigned_cs_name,
+          assigned_whatsapp_phone, cs_assignment_overflow
         )
         SELECT
           ?, ?, ?, ?,
@@ -381,7 +444,9 @@ export async function recordAbandonedOrder(
           'cod', 'unpaid', 'abandoned',
           ?, 0, 0, 0,
           0, 'buyer', ?, ?,
-          ?, ?
+          ?, ?, ?,
+          ?, ?, ?,
+          ?, 0
         WHERE NOT EXISTS (
           SELECT 1
           FROM orders
@@ -400,8 +465,13 @@ export async function recordAbandonedOrder(
         totalAmount,
         createdAt,
         input.sourcePagePath || null,
+        sourceHost,
         input.metaRequestContext || null,
         input.adClickIds || null,
+        leadAssignment?.whatsappId ?? null,
+        leadAssignment?.csId ?? null,
+        leadAssignment?.csName ?? null,
+        leadAssignment?.phone ?? null,
         customerPhone,
       ),
   ];
@@ -460,7 +530,7 @@ export async function findOrderVariant(database: D1Database, variantKey: string)
   return database
     .prepare(
       `
-      SELECT pv.id, pv.price
+      SELECT pv.id, pv.price, pv.product_id
       FROM product_variants pv
       INNER JOIN products p ON p.id = pv.product_id
       WHERE p.is_active = 1
@@ -476,7 +546,7 @@ export async function findOrderVariant(database: D1Database, variantKey: string)
     `,
     )
     .bind(variantKey, variantKey, variantKey)
-    .first<{ id: number; price: number }>();
+    .first<{ id: number; price: number; product_id?: number }>();
 }
 
 export async function persistOrder(
@@ -547,7 +617,8 @@ export async function persistOrder(
 
   const abandonedOrder = await database
     .prepare(
-      `SELECT id, order_number, public_status_token
+      `SELECT id, order_number, public_status_token,
+              assigned_whatsapp_id, assigned_cs_id, assigned_cs_name, assigned_whatsapp_phone
        FROM orders
        WHERE customer_phone = ?
          AND shipping_status = 'abandoned'
@@ -560,12 +631,31 @@ export async function persistOrder(
       id: number;
       order_number: string;
       public_status_token: string | null;
+      assigned_whatsapp_id?: number | null;
+      assigned_cs_id?: number | null;
+      assigned_cs_name?: string | null;
+      assigned_whatsapp_phone?: string | null;
     }>();
   const orderNumber = abandonedOrder
     ? completedNumberFromAbandoned(abandonedOrder.order_number)
     : (await allocateOrderNumber(database, "INV"));
   const publicStatusToken =
     abandonedOrder?.public_status_token || crypto.randomUUID();
+  const sourceHost = normalizeSourceHost(input.sourceHost);
+
+  // Preserve the lead's CS assignment on checkout promotion (PRD A48 H6);
+  // assign fresh only when no CS was assigned yet. Fail-open for revenue.
+  let csAssignment: CsAssignmentDecision | null = null;
+  if (!abandonedOrder?.assigned_whatsapp_id) {
+    try {
+      csAssignment = await resolveCsAssignment(
+        database,
+        variant.product_id ? [Number(variant.product_id)] : [],
+      );
+    } catch {
+      csAssignment = null;
+    }
+  }
 
   try {
     const orderStatement = abandonedOrder
@@ -599,6 +689,12 @@ export async function persistOrder(
                  ad_click_ids = COALESCE(?, ad_click_ids),
                  meta_request_context = COALESCE(?, meta_request_context),
                  source_page_path = COALESCE(?, source_page_path),
+                 source_host = COALESCE(?, source_host),
+                 assigned_whatsapp_id = COALESCE(assigned_whatsapp_id, ?),
+                 assigned_cs_id = COALESCE(assigned_cs_id, ?),
+                 assigned_cs_name = COALESCE(assigned_cs_name, ?),
+                 assigned_whatsapp_phone = COALESCE(assigned_whatsapp_phone, ?),
+                 cs_assignment_overflow = CASE WHEN assigned_whatsapp_id IS NULL THEN ? ELSE cs_assignment_overflow END,
                  seller_bank_account_id = ?,
                  seller_bank_code = ?,
                  seller_bank_name = ?,
@@ -638,6 +734,12 @@ export async function persistOrder(
             input.adClickIds || null,
             input.metaRequestContext || null,
             input.sourcePagePath || null,
+            sourceHost,
+            csAssignment?.whatsappId ?? null,
+            csAssignment?.csId ?? null,
+            csAssignment?.csName ?? null,
+            csAssignment?.phone ?? null,
+            csAssignment?.overflow ? 1 : 0,
             sellerBankAccount?.id || null,
             sellerBankAccount?.bank_code || null,
             sellerBankAccount
@@ -658,13 +760,15 @@ export async function persistOrder(
               total_amount, shipping_cost, cod_service_fee, cod_service_fee_vat,
               cod_fee_bearer, payment_method, payment_status, shipping_status,
               destination_area_id, courier_code, courier_service, ad_click_ids,
-              meta_request_context, source_page_path,
+              meta_request_context, source_page_path, source_host,
+              assigned_whatsapp_id, assigned_cs_id, assigned_cs_name,
+              assigned_whatsapp_phone, cs_assignment_overflow,
               seller_bank_account_id, seller_bank_code, seller_bank_name,
               seller_account_holder, seller_account_number, created_at,
               checkout_fingerprint, checkout_dedupe_expires_at
             ) VALUES (
               ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending',
-              ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+              ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
             )`,
           )
           .bind(
@@ -694,6 +798,12 @@ export async function persistOrder(
             input.adClickIds || null,
             input.metaRequestContext || null,
             input.sourcePagePath || null,
+            sourceHost,
+            csAssignment?.whatsappId ?? null,
+            csAssignment?.csId ?? null,
+            csAssignment?.csName ?? null,
+            csAssignment?.phone ?? null,
+            csAssignment?.overflow ? 1 : 0,
             sellerBankAccount?.id || null,
             sellerBankAccount?.bank_code || null,
             sellerBankAccount
@@ -761,7 +871,9 @@ export async function persistOrder(
           `SELECT o.id, o.order_number, o.public_status_token, o.total_amount,
                   oi.unit_price, o.cod_service_fee, o.cod_service_fee_vat,
                   o.cod_fee_bearer, o.seller_bank_account_id, o.seller_bank_code,
-                  o.seller_bank_name, o.seller_account_holder, o.seller_account_number
+                  o.seller_bank_name, o.seller_account_holder, o.seller_account_number,
+                  o.assigned_whatsapp_id, o.assigned_cs_id, o.assigned_cs_name,
+                  o.assigned_whatsapp_phone, o.cs_assignment_overflow
            FROM orders o
            INNER JOIN order_items oi ON oi.order_id = o.id
            WHERE (
