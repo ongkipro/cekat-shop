@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { cardImageSrc } from "../../lib/image-derivative";
 import {
   Check,
@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { Card, CardContent } from "../ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { Button, buttonVariants } from "../ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { FilterSelect, SearchInput } from "./filter-bar";
 import {
   Dialog,
@@ -35,6 +36,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
+
+type CustomDomainOption = {
+  id: number;
+  hostname: string;
+  mode: "lp_only" | "full_store";
+  is_active: boolean;
+};
+
+const PRIMARY_DOMAIN_VALUE = "primary";
 
 type LandingPageRow = {
   id: string;
@@ -76,6 +86,7 @@ function LandingThumb({ src, title }: { src?: string | null; title: string }) {
 
 export default function LandingPageCatalog() {
   const [pages, setPages] = useState<LandingPageRow[]>([]);
+  const [customDomains, setCustomDomains] = useState<CustomDomainOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "published" | "draft" | "product_page">("all");
@@ -89,6 +100,21 @@ export default function LandingPageCatalog() {
   const [productPagePageId, setProductPagePageId] = useState<string | null>(
     null
   );
+  const [updatingDomainPageId, setUpdatingDomainPageId] = useState<string | null>(
+    null
+  );
+
+  const domainSelectItems = useMemo(() => {
+    const items: Record<string, string> = {
+      [PRIMARY_DOMAIN_VALUE]: "Domain utama toko",
+    };
+    for (const domain of customDomains) {
+      const modeTag = domain.mode === "lp_only" ? " (Anti-Spy)" : "";
+      const inactiveTag = domain.is_active ? "" : " (nonaktif)";
+      items[String(domain.id)] = `${domain.hostname}${modeTag}${inactiveTag}`;
+    }
+    return items;
+  }, [customDomains]);
 
   useEffect(() => {
     fetchPages();
@@ -99,12 +125,73 @@ export default function LandingPageCatalog() {
       setLoading(true);
       const res = await fetch("/api/admin/landing-pages");
       if (!res.ok) throw new Error("Failed to fetch landing pages");
-      const { data } = await res.json();
-      setPages(data || []);
+      const payload = (await res.json()) as {
+        data?: LandingPageRow[];
+        custom_domains?: CustomDomainOption[];
+      };
+      setPages(payload.data || []);
+      setCustomDomains(Array.isArray(payload.custom_domains) ? payload.custom_domains : []);
     } catch (err) {
       toast.error("Gagal memuat katalog landing page");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleChangeDomain(page: LandingPageRow, nextValue: string) {
+    if (updatingDomainPageId || page.id.startsWith("static:")) return;
+    const nextDomainId = nextValue === PRIMARY_DOMAIN_VALUE ? null : Number(nextValue);
+    if ((page.custom_domain_id ?? null) === nextDomainId) return;
+
+    setUpdatingDomainPageId(page.id);
+    try {
+      const response = await fetch("/api/admin/landing-pages", {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action: "set-custom-domain",
+          id: page.id,
+          custom_domain_id: nextDomainId,
+        }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        success?: boolean;
+        error?: string;
+        message?: string;
+        data?: {
+          id: string;
+          custom_domain_id: number | null;
+          custom_domain_hostname: string | null;
+          custom_domain_mode: "lp_only" | "full_store" | null;
+        };
+      };
+      if (!response.ok || !payload.success || !payload.data) {
+        throw new Error(payload.error || "Domain landing page gagal diperbarui.");
+      }
+      setPages((current) =>
+        current.map((row) =>
+          row.id === page.id
+            ? {
+                ...row,
+                custom_domain_id: payload.data!.custom_domain_id,
+                custom_domain_hostname: payload.data!.custom_domain_hostname,
+                custom_domain_mode: payload.data!.custom_domain_mode,
+              }
+            : row,
+        ),
+      );
+      toast.success(payload.message || "Domain landing page diperbarui.");
+    } catch (reason) {
+      toast.error(
+        reason instanceof Error
+          ? reason.message
+          : "Domain landing page gagal diperbarui.",
+      );
+    } finally {
+      setUpdatingDomainPageId(null);
     }
   }
 
@@ -327,7 +414,14 @@ export default function LandingPageCatalog() {
           <SearchInput className="w-full sm:w-80" placeholder="Cari judul, slug, atau produk" aria-label="Cari landing page" value={search} onValueChange={setSearch} />
 
           {/* Action Buttons */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href="/admin/settings/domains"
+              className={buttonVariants({ variant: "outline", className: "shrink-0 gap-1.5" })}
+            >
+              <Globe className="size-3.5" />
+              Custom Domain
+            </a>
             <a
               href="/admin/landing-pages/new"
               className={buttonVariants({ variant: "default", className: "shrink-0" })}
@@ -590,6 +684,46 @@ export default function LandingPageCatalog() {
                             </dd>
                           )}
                         </div>
+                        {!page.id.startsWith("static:") && (
+                          <div>
+                            <dt className="mb-1 text-xs font-semibold uppercase text-slate-500">
+                              Domain LP
+                            </dt>
+                            <dd>
+                              <Select
+                                items={domainSelectItems}
+                                value={page.custom_domain_id ? String(page.custom_domain_id) : PRIMARY_DOMAIN_VALUE}
+                                onValueChange={(value) => {
+                                  if (value) void handleChangeDomain(page, value);
+                                }}
+                                disabled={updatingDomainPageId === page.id}
+                              >
+                                <SelectTrigger
+                                  aria-label={`Pilih domain untuk ${page.title}`}
+                                  className="w-full"
+                                >
+                                  <SelectValue placeholder="Domain utama toko" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value={PRIMARY_DOMAIN_VALUE}>Domain utama toko</SelectItem>
+                                  {customDomains.map((domain) => (
+                                    <SelectItem key={domain.id} value={String(domain.id)}>
+                                      {domainSelectItems[String(domain.id)]}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                              {customDomains.length === 0 && (
+                                <p className="mt-1 text-xs text-slate-500">
+                                  Belum ada custom domain.{" "}
+                                  <a href="/admin/settings/domains" className="text-slate-700 underline underline-offset-2 hover:text-slate-900">
+                                    Tambah domain
+                                  </a>
+                                </p>
+                              )}
+                            </dd>
+                          </div>
+                        )}
                       </dl>
 
                       {/* Aksi — desktop column 5, every action reachable without scrolling */}
@@ -715,14 +849,16 @@ export default function LandingPageCatalog() {
                 <Table className="table-fixed">
                   <colgroup>
                     <col />
-                    <col className="w-[32%]" />
-                    <col className="w-28" />
+                    <col className="w-[22%]" />
+                    <col className="w-52" />
+                    <col className="w-24" />
                     <col className="w-28" />
                   </colgroup>
                   <TableHeader className="bg-slate-50/80">
                     <TableRow className="hover:bg-transparent">
                       <TableHead className="pl-4 text-xs font-semibold text-slate-700">Landing Page</TableHead>
                       <TableHead className="text-xs font-semibold text-slate-700">Produk Terkait</TableHead>
+                      <TableHead className="text-xs font-semibold text-slate-700">Domain LP</TableHead>
                       <TableHead className="text-xs font-semibold text-slate-700">Status</TableHead>
                       <TableHead className="pr-4 text-xs font-semibold text-slate-700 text-right">Aksi</TableHead>
                     </TableRow>
@@ -804,6 +940,47 @@ export default function LandingPageCatalog() {
                               </p>
                               {page.product_id && (
                                 <p className="mt-0.5 font-mono text-xs text-slate-400">ID: {page.product_id}</p>
+                              )}
+                            </TableCell>
+
+                            {/* Custom Domain Selector */}
+                            <TableCell className="py-3 whitespace-normal">
+                              {page.id.startsWith("static:") ? (
+                                <span className="text-xs text-slate-500">Domain utama toko</span>
+                              ) : (
+                                <div className="space-y-1">
+                                  <Select
+                                    items={domainSelectItems}
+                                    value={page.custom_domain_id ? String(page.custom_domain_id) : PRIMARY_DOMAIN_VALUE}
+                                    onValueChange={(value) => {
+                                      if (value) void handleChangeDomain(page, value);
+                                    }}
+                                    disabled={updatingDomainPageId === page.id}
+                                  >
+                                    <SelectTrigger
+                                      aria-label={`Pilih domain untuk ${page.title}`}
+                                      className="w-full"
+                                    >
+                                      <SelectValue placeholder="Domain utama toko" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value={PRIMARY_DOMAIN_VALUE}>Domain utama toko</SelectItem>
+                                      {customDomains.map((domain) => (
+                                        <SelectItem key={domain.id} value={String(domain.id)}>
+                                          {domainSelectItems[String(domain.id)]}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                  {customDomains.length === 0 && (
+                                    <a
+                                      href="/admin/settings/domains"
+                                      className="inline-block text-xs text-slate-500 underline underline-offset-2 hover:text-slate-900"
+                                    >
+                                      + Tambah domain
+                                    </a>
+                                  )}
+                                </div>
                               )}
                             </TableCell>
 

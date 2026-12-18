@@ -19,6 +19,7 @@ import {
   deferOffscreenImages,
   demoteExtraH1,
   setLandingPageAsProductPage,
+  setLandingPageCustomDomain,
   updateLandingPage,
   validateLandingPageSlug,
 } from "./landing-pages.ts";
@@ -779,4 +780,44 @@ test("a CMS landing page opens with an eager hero image and its own h1", () => {
   assert.match(route, /section\.type === 'headline' &&\s*section\.content_config !== null &&\s*'text' in section\.content_config/);
   // An image section that opens the page is the LCP and must not wait for the scroll.
   assert.match(route, /index === 0\s*\?\s*<section class="lp-section"><img[^>]*loading="eager" fetchpriority="high"/);
+});
+
+test("REQ-288: setLandingPageCustomDomain switches custom domain per LP and validates unknown IDs", async () => {
+  const { database, locals } = createLocals();
+  const created = await createLandingPage(locals, {
+    slug: "promo-domain-inline",
+    title: "Promo Domain Inline",
+    product_id: "20001",
+    sections: [],
+  });
+  await database
+    .prepare(
+      `INSERT INTO custom_domains (id, hostname, mode, is_active, created_at, updated_at)
+       VALUES (7, 'promo-inline.example', 'lp_only', 1, '2026-12-18T00:00:00.000Z', '2026-12-18T00:00:00.000Z')`,
+    )
+    .run();
+
+  const bound = await setLandingPageCustomDomain(locals, created.id, 7);
+  assert.deepEqual(bound, {
+    id: created.id,
+    slug: "promo-domain-inline",
+    custom_domain_id: 7,
+    custom_domain_hostname: "promo-inline.example",
+    custom_domain_mode: "lp_only",
+  });
+
+  const listed = await listLandingPages(locals);
+  const row = listed.find((entry) => entry.id === created.id);
+  assert.equal(row?.custom_domain_id, 7);
+  assert.equal(row?.custom_domain_hostname, "promo-inline.example");
+
+  const cleared = await setLandingPageCustomDomain(locals, created.id, null);
+  assert.equal(cleared?.custom_domain_id, null);
+  assert.equal(cleared?.custom_domain_hostname, null);
+
+  await assert.rejects(
+    setLandingPageCustomDomain(locals, created.id, 9999),
+    /tidak ditemukan/i,
+  );
+  assert.equal(await setLandingPageCustomDomain(locals, "missing-lp", 7), null);
 });

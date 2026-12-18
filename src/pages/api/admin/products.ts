@@ -5,9 +5,11 @@ import { getPublicProductValidationError } from "../../../lib/catalog-data";
 import {
   createCatalogProductId,
   deleteCatalogProduct,
+  parseProductCsAssignmentPayload,
   parseProductMutationPayload,
   parseProductStatusTogglePayload,
   updateProductActiveStatus,
+  updateProductCsAssignments,
   type ProductMutationPayload,
 } from "../../../lib/product-mutation";
 
@@ -379,6 +381,34 @@ export const PATCH: APIRoute = async ({ request, locals }) => {
     } catch (error) {
       console.error("admin-products-status-patch", error);
       return jsonError("Gagal memperbarui status produk.", 500);
+    }
+  }
+
+  const csAssignment = parseProductCsAssignmentPayload(rawBody);
+  if (csAssignment) {
+    if ("error" in csAssignment) return jsonError(csAssignment.error, 400);
+
+    try {
+      const db = database as D1Database;
+      const wasUpdated = await updateProductCsAssignments(
+        db,
+        csAssignment.value,
+      );
+      if (!wasUpdated) {
+        return jsonError("Produk tidak ditemukan.", 404);
+      }
+      const products = await loadProducts(db, csAssignment.value.id);
+      const count = products[0]?.cs_whatsapp_ids?.length ?? 0;
+      return jsonOk({
+        message:
+          count > 0
+            ? `Delegasi CS produk diperbarui (${count} CS).`
+            : "Produk dikembalikan ke rotasi global semua CS utama.",
+        data: products[0],
+      });
+    } catch (error) {
+      console.error("admin-products-cs-patch", error);
+      return jsonError("Gagal memperbarui delegasi CS produk.", 500);
     }
   }
 

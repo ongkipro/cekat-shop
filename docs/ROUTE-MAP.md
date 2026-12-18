@@ -158,7 +158,7 @@ The [Modules](#modules) section is the same book read from the other side.
 | `/admin/orders/[invoice]` | GET | admin session | owner, admin, customer_service | `src/pages/admin/orders/[invoice].astro` | — | — | — |
 | `/admin/orders/abandoned` | GET | admin session | owner, admin, customer_service | `src/pages/admin/orders/abandoned.astro` | — | — | — |
 | `/admin/payments` | GET | admin session | owner, admin | `src/pages/admin/payments.astro` | `autolaris-client` `payment-fee-policy` | — | `autolaris-client.test.ts` `payment-fee-policy.test.ts` |
-| `/admin/products` | GET | admin session | owner, admin, advertiser | `src/pages/admin/products.astro` | `env` | `product_variants` `products` | `env.test.ts` |
+| `/admin/products` | GET | admin session | owner, admin, advertiser | `src/pages/admin/products.astro` | `env` | `admin_credentials` `product_cs_assignments` `product_variants` `products` `whatsapp_numbers` | `env.test.ts` |
 | `/admin/products/edit` | GET | admin session | owner, admin, advertiser | `src/pages/admin/products/edit.astro` | — | — | — |
 | `/admin/products/new` | GET | admin session | owner, admin, advertiser | `src/pages/admin/products/new.astro` | — | — | — |
 | `/admin/profile` | GET | admin session | owner, admin, advertiser, customer_service | `src/pages/admin/profile.astro` | — | — | — |
@@ -296,7 +296,7 @@ is either transitive (imported by another lib) or dead, and only reading tells w
 | `install` | 6 | `admin_credentials` `courier_rules` `stores` `whatsapp_numbers` | ✓ | `/api/install` |
 | `json-ld` | 14 | — | ✓ | `/produk/[slug]` `/[slug]` |
 | `json-script` | 1 | — | ✓ | — |
-| `landing-pages` | 35 | `custom_domains` `landing_pages` `landing_sections` `products` | ✓ | `/produk/[slug]` `/sitemap` `/[slug]` `/contoh-landing` `/landing-page` `/sitemap.xml` `/admin/ads/utm` `/api/admin/landing-pages` `/api/admin/landing-pages/[id]` |
+| `landing-pages` | 36 | `custom_domains` `landing_pages` `landing_sections` `products` | ✓ | `/produk/[slug]` `/sitemap` `/[slug]` `/contoh-landing` `/landing-page` `/sitemap.xml` `/admin/ads/utm` `/api/admin/landing-pages` `/api/admin/landing-pages/[id]` |
 | `legal-links` | 2 | — | ✓ | — |
 | `llms-txt` | 2 | — | ✓ | `/llms.txt` |
 | `location-search` | 19 | — | ✓ | `/api/locations` `/api/v1/geo/districts` |
@@ -336,7 +336,7 @@ is either transitive (imported by another lib) or dead, and only reading tells w
 | `payment-display` | 9 | — | ✓ | `/payment` `/thanks` |
 | `payment-fee-policy` | 14 | — | ✓ | `/api/payment-methods` `/admin/payments` `/api/admin/orders/[id]` |
 | `payment-switch` | 10 | `order_items` `orders` `seller_bank_accounts` `stores` `warehouses` | ✓ | `/api/admin/orders` `/api/admin/orders/[id]` |
-| `product-mutation` | 10 | `order_items` `product_variants` `products` `storefront_content` | ✓ | `/api/admin/products` |
+| `product-mutation` | 13 | `order_items` `product_cs_assignments` `product_variants` `products` `storefront_content` `whatsapp_numbers` | ✓ | `/api/admin/products` |
 | `provider-config` | 6 | `stores` | ✓ | `/api/locations` `/api/payment-methods` `/api/submit-order` `/api/v1/checkout` `/api/admin/ongkir` `/api/admin/settings` `/api/admin/shipping` `/api/admin/warehouses` |
 | `province` | 13 | — | ✓ | `/api/submit-middle-order` `/api/v1/checkout` `/api/admin/expeditions` |
 | `public-store` | 6 | `courier_rules` `stores` | ✓ | `/thanks` `/kebijakan-privasi` `/kontak` `/pengiriman` `/syarat-ketentuan` `/[slug]` |

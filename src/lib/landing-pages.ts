@@ -1076,6 +1076,67 @@ export async function setLandingPageAsProductPage(
 }
 
 /**
+ * Updates only the custom domain binding for an existing landing page so the
+ * catalog table can switch domains per LP without loading or resubmitting all
+ * sections (PRD A48, REQ-288). Invalidates the middleware domain cache.
+ */
+export async function setLandingPageCustomDomain(
+  locals: App.Locals,
+  id: string,
+  customDomainId: number | null,
+): Promise<{
+  id: string;
+  slug: string;
+  custom_domain_id: number | null;
+  custom_domain_hostname: string | null;
+  custom_domain_mode: "lp_only" | "full_store" | null;
+} | null> {
+  const database = getDatabase(locals);
+  const page = await database
+    .prepare("SELECT id, slug FROM landing_pages WHERE id = ? LIMIT 1")
+    .bind(id)
+    .first<{ id: string; slug: string }>();
+  if (!page) return null;
+
+  let resolvedDomain: { id: number; hostname: string; mode: string } | null = null;
+  if (customDomainId !== null) {
+    if (!Number.isInteger(customDomainId) || customDomainId < 1) {
+      throw new LandingPageValidationError("Custom domain tidak valid.");
+    }
+    const existing = await database
+      .prepare("SELECT id, hostname, mode FROM custom_domains WHERE id = ? LIMIT 1")
+      .bind(customDomainId)
+      .first<{ id: number; hostname: string; mode: string }>();
+    if (!existing) {
+      throw new LandingPageValidationError("Custom domain tidak ditemukan.");
+    }
+    resolvedDomain = existing;
+  }
+
+  await database
+    .prepare(
+      `UPDATE landing_pages
+       SET custom_domain_id = ?, updated_at = ?
+       WHERE id = ?`,
+    )
+    .bind(resolvedDomain ? Number(resolvedDomain.id) : null, new Date().toISOString(), id)
+    .run();
+  invalidateCustomDomainCache();
+
+  return {
+    id: page.id,
+    slug: page.slug,
+    custom_domain_id: resolvedDomain ? Number(resolvedDomain.id) : null,
+    custom_domain_hostname: resolvedDomain ? String(resolvedDomain.hostname) : null,
+    custom_domain_mode: resolvedDomain
+      ? resolvedDomain.mode === "full_store"
+        ? "full_store"
+        : "lp_only"
+      : null,
+  };
+}
+
+/**
  * Brings the `landing_pages` table in line with the native register.
  *
  * The file manifest owns whether a native page exists and what it says; this

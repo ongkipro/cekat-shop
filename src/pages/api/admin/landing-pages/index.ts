@@ -12,6 +12,7 @@ import {
   listLandingPages,
   parseLandingPageDuplicatePayload,
   setLandingPageAsProductPage,
+  setLandingPageCustomDomain,
   type CreateLandingPageInput,
 } from "../../../../lib/landing-pages";
 
@@ -73,6 +74,44 @@ export const POST: APIRoute = async ({ request, locals }) => {
       }
       console.error("POST set-product-page landing-page", error);
       return jsonError("Gagal mengubah status halaman produk.", 500);
+    }
+  }
+
+  if (record.action === "set-custom-domain") {
+    if (!["owner", "admin", "advertiser"].includes(locals.admin.role)) {
+      return jsonError("Akses ditolak.", 403);
+    }
+    const id = String(record.id || "").trim();
+    if (!id || id.startsWith("static:")) {
+      return jsonError("Landing page tidak valid.", 400);
+    }
+    let customDomainId: number | null = null;
+    if (
+      record.custom_domain_id !== null &&
+      record.custom_domain_id !== undefined &&
+      String(record.custom_domain_id).trim() !== ""
+    ) {
+      const parsed = Number(record.custom_domain_id);
+      if (!Number.isInteger(parsed) || parsed < 1) {
+        return jsonError("Custom domain tidak valid.", 422);
+      }
+      customDomainId = parsed;
+    }
+    try {
+      const updated = await setLandingPageCustomDomain(locals, id, customDomainId);
+      if (!updated) return jsonError("Landing page not found", 404);
+      return jsonOk({
+        message: updated.custom_domain_hostname
+          ? `Landing page /${updated.slug} diarahkan ke ${updated.custom_domain_hostname}.`
+          : `Landing page /${updated.slug} kembali ke domain utama toko.`,
+        data: updated,
+      });
+    } catch (error: unknown) {
+      if (error instanceof LandingPageValidationError) {
+        return jsonError(error.message, error.status);
+      }
+      console.error("POST set-custom-domain landing-page", error);
+      return jsonError("Gagal mengubah domain landing page.", 500);
     }
   }
 

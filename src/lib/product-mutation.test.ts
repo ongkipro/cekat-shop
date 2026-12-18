@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   deleteCatalogProduct,
+  parseProductCsAssignmentPayload,
   parseProductMutationPayload,
+  updateProductCsAssignments,
 } from "./product-mutation.ts";
 
 type MockStatement = {
@@ -299,4 +301,45 @@ test("a Google category is an id with its path, null clears it, and absent keeps
   for (const bad of [{ google_category_id: "abc", google_category_path: "x" }, { google_category_id: 2503, google_category_path: "" }, { google_category_id: -1, google_category_path: "x" }]) {
     assert.ok("error" in parseProductMutationPayload({ ...base, ...bad }, true));
   }
+});
+
+test("REQ-284: parseProductCsAssignmentPayload validates inline CS pool updates and updateProductCsAssignments writes atomically", async () => {
+  // Ignores non-CS-only payloads
+  assert.equal(parseProductCsAssignmentPayload({ id: 1, title: "X", cs_whatsapp_ids: [1] }), null);
+  assert.equal(parseProductCsAssignmentPayload({ id: 1, is_active: true }), null);
+
+  // Valid CS-only payloads (deduped + empty array for global rotation)
+  assert.deepEqual(
+    parseProductCsAssignmentPayload({ id: "42546", cs_whatsapp_ids: [2, 1, 2] }),
+    { value: { id: 42546, cs_whatsapp_ids: [2, 1] } },
+  );
+  assert.deepEqual(
+    parseProductCsAssignmentPayload({ id: 42546, cs_whatsapp_ids: [] }),
+    { value: { id: 42546, cs_whatsapp_ids: [] } },
+  );
+
+  // Invalid inputs
+  assert.ok("error" in (parseProductCsAssignmentPayload({ id: 0, cs_whatsapp_ids: [1] }) ?? {}));
+  assert.ok("error" in (parseProductCsAssignmentPayload({ id: 1, cs_whatsapp_ids: "1" }) ?? {}));
+  assert.ok("error" in (parseProductCsAssignmentPayload({ id: 1, cs_whatsapp_ids: [-5] }) ?? {}));
+
+  // Missing product -> false
+  const missing = createDatabase({ exists: false, referenceCount: 0 });
+  assert.equal(
+    await updateProductCsAssignments(missing.database, { id: 999, cs_whatsapp_ids: [1] }),
+    false,
+  );
+  assert.equal(missing.batches.length, 0);
+
+  // Existing product -> 1 atomic batch (DELETE + N INSERTs)
+  const existing = createDatabase({ exists: true, referenceCount: 0 });
+  assert.equal(
+    await updateProductCsAssignments(existing.database, { id: 42546, cs_whatsapp_ids: [1, 2] }),
+    true,
+  );
+  assert.equal(existing.batches.length, 1);
+  assert.equal(existing.batches[0].length, 3);
+  assert.match(existing.batches[0][0].sql, /DELETE FROM product_cs_assignments/);
+  assert.match(existing.batches[0][1].sql, /INSERT OR IGNORE INTO product_cs_assignments/);
+  assert.match(existing.batches[0][2].sql, /INSERT OR IGNORE INTO product_cs_assignments/);
 });

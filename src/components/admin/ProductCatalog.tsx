@@ -16,8 +16,10 @@ import {
   Eye,
   Filter,
   Tags,
+  Users,
 } from "lucide-react";
 import { catalogProductIdOrNull } from "../../lib/catalog-feed";
+import { formatWhatsappDisplay } from "../../lib/whatsapp-numbers";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { SearchInput } from "@/components/admin/filter-bar";
@@ -68,6 +70,16 @@ export type ProductVariant = {
   stock: number;
 };
 
+export type ProductCsOption = {
+  id: number;
+  label: string;
+  phone: string;
+  is_active: boolean;
+  daily_lead_limit: number;
+  is_backup: boolean;
+  admin_username: string | null;
+};
+
 export type Product = {
   id: number | string;
   title: string;
@@ -75,6 +87,7 @@ export type Product = {
   category: string | null;
   image_url: string | null;
   is_active: number | boolean;
+  cs_whatsapp_ids?: number[];
   variants: ProductVariant[];
 };
 
@@ -117,16 +130,22 @@ function getProductPriceRange(variants: ProductVariant[]): string | null {
   return `${formatIDR(min)} - ${formatIDR(max)}`;
 }
 
+function csOptionLabel(option: ProductCsOption): string {
+  return option.label.trim() || formatWhatsappDisplay(option.phone);
+}
+
 function ProductActions({
   product,
   onDelete,
   onEmbed,
+  onAssignCs,
   onCopyId,
   fullWidth = false,
 }: {
   product: Product;
   onDelete: (product: Product) => void;
   onEmbed: (product: Product) => void;
+  onAssignCs: (product: Product) => void;
   onCopyId: (id: string | number) => void;
   fullWidth?: boolean;
 }) {
@@ -159,6 +178,10 @@ function ProductActions({
             <span>Lihat di storefront</span>
           </a>
         </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => onAssignCs(product)} className="flex items-center gap-2">
+          <Users className="size-4 text-slate-500" aria-hidden="true" />
+          <span>Atur delegasi CS</span>
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => onEmbed(product)} className="flex items-center gap-2">
           <Code2 className="size-4 text-emerald-600" aria-hidden="true" />
           <span>Embed checkout form</span>
@@ -184,19 +207,26 @@ function ProductActions({
 
 export function ProductCatalog({
   initialProducts,
+  initialCsOptions,
 }: {
   initialProducts?: Product[];
+  initialCsOptions?: ProductCsOption[];
 }) {
   const [products, setProducts] = useState<Product[]>(initialProducts || []);
+  const [csOptions, setCsOptions] = useState<ProductCsOption[]>(initialCsOptions || []);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "draft">("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [csFilter, setCsFilter] = useState<string>("all");
   const [loading, setLoading] = useState(initialProducts ? false : true);
   const [error, setError] = useState("");
   const [isDesktop, setIsDesktop] = useState(false);
   const [requestVersion, setRequestVersion] = useState(0);
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [csTarget, setCsTarget] = useState<Product | null>(null);
+  const [csDraftIds, setCsDraftIds] = useState<number[]>([]);
+  const [savingCs, setSavingCs] = useState(false);
   const [togglingProductIds, setTogglingProductIds] = useState<Set<string>>(
     () => new Set()
   );
@@ -221,7 +251,7 @@ export function ProductCatalog({
         // default of 50 silently hid every older product from the catalogue
         // and from the landing-page picker. Upgrade path: cursor paging with
         // server-side search, once a store actually nears 200.
-        const response = await fetch("/api/admin/products?limit=200", {
+        const response = await fetch("/api/admin/products?limit=200&cs_options=1", {
           headers: { Accept: "application/json" },
           signal: controller.signal,
         });
@@ -229,6 +259,9 @@ export function ProductCatalog({
         if (!response.ok || !payload.success)
           throw new Error(payload.error || "Daftar produk gagal dimuat.");
         setProducts(Array.isArray(payload.data) ? payload.data : []);
+        if (Array.isArray(payload.cs_whatsapp_options)) {
+          setCsOptions(payload.cs_whatsapp_options as ProductCsOption[]);
+        }
       } catch (reason) {
         if (!(reason instanceof Error && reason.name === "AbortError")) {
           setError(
@@ -305,13 +338,89 @@ export function ProductCatalog({
     return Array.from(set).sort();
   }, [products]);
 
+  const csById = useMemo(
+    () => new Map(csOptions.map((option) => [option.id, option])),
+    [csOptions],
+  );
+
+  const openCsDialog = (product: Product) => {
+    setCsTarget(product);
+    setCsDraftIds(Array.isArray(product.cs_whatsapp_ids) ? [...product.cs_whatsapp_ids] : []);
+  };
+
+  const toggleDraftCs = (waId: number, checked: boolean) => {
+    setCsDraftIds((current) =>
+      checked
+        ? current.includes(waId)
+          ? current
+          : [...current, waId]
+        : current.filter((id) => id !== waId),
+    );
+  };
+
+  const saveCsDelegation = async () => {
+    if (!csTarget || savingCs) return;
+    setSavingCs(true);
+    try {
+      const response = await fetch("/api/admin/products", {
+        method: "PATCH",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          id: csTarget.id,
+          cs_whatsapp_ids: csDraftIds,
+        }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        success?: boolean;
+        error?: string;
+        message?: string;
+        data?: Product;
+      };
+      if (!response.ok || !payload.success || !payload.data) {
+        throw new Error(payload.error || "Delegasi CS produk gagal diperbarui.");
+      }
+      const updatedProduct = payload.data;
+      setProducts((current) =>
+        current.map((item) =>
+          String(item.id) === String(csTarget.id) ? updatedProduct : item,
+        ),
+      );
+      toast.success(payload.message || "Delegasi CS produk diperbarui.");
+      setCsTarget(null);
+    } catch (reason) {
+      toast.error(
+        reason instanceof Error
+          ? reason.message
+          : "Delegasi CS produk gagal diperbarui.",
+      );
+    } finally {
+      setSavingCs(false);
+    }
+  };
+
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
 
     return products.filter((product) => {
+      const assignedIds = product.cs_whatsapp_ids ?? [];
+      const assignedLabels = assignedIds
+        .map((id) => csById.get(id))
+        .filter((opt): opt is ProductCsOption => Boolean(opt))
+        .map((opt) => `${opt.label} ${opt.phone} ${opt.admin_username ?? ""}`);
+
       const matchesQuery =
         !normalized ||
-        [product.id, catalogProductIdOrNull(product.id) ?? "", product.title, product.slug, product.category]
+        [
+          product.id,
+          catalogProductIdOrNull(product.id) ?? "",
+          product.title,
+          product.slug,
+          product.category,
+          ...assignedLabels,
+        ]
           .join(" ")
           .toLowerCase()
           .includes(normalized);
@@ -324,16 +433,21 @@ export function ProductCatalog({
       const matchesCategory =
         categoryFilter === "all" || product.category === categoryFilter;
 
-      return matchesQuery && matchesStatus && matchesCategory;
+      const matchesCs =
+        csFilter === "all" ||
+        (csFilter === "global" && assignedIds.length === 0) ||
+        assignedIds.includes(Number(csFilter));
+
+      return matchesQuery && matchesStatus && matchesCategory && matchesCs;
     });
-  }, [products, query, statusFilter, categoryFilter]);
+  }, [products, query, statusFilter, categoryFilter, csFilter, csById]);
 
   const itemsPerPage = 20;
   const [page, setPage] = useState(1);
 
   useEffect(() => {
     setPage(1);
-  }, [query, statusFilter, categoryFilter]);
+  }, [query, statusFilter, categoryFilter, csFilter]);
 
   const totalPages = Math.ceil(filtered.length / itemsPerPage);
   const paginated = useMemo(() => {
@@ -677,6 +791,29 @@ export function ProductCatalog({
               </div>
             )}
 
+            {/* Filter CS Select */}
+            {csOptions.length > 0 && (
+              <div className="relative">
+                <div className="w-full sm:w-48">
+                  <FilterSelect
+                    id="product-cs-filter"
+                    ariaLabel="Filter delegasi CS produk"
+                    icon={Users}
+                    value={csFilter}
+                    onValueChange={setCsFilter}
+                    options={[
+                      { value: "all", label: "Semua CS" },
+                      { value: "global", label: "Rotasi global" },
+                      ...csOptions.map((option) => ({
+                        value: String(option.id),
+                        label: csOptionLabel(option),
+                      })),
+                    ]}
+                  />
+                </div>
+              </div>
+            )}
+
             {/* The page header owns "Tambah produk"; a second one here was the same link twice. */}
           </div>
         </div>
@@ -687,13 +824,14 @@ export function ProductCatalog({
             Menampilkan <strong>{filtered.length}</strong> dari <strong>{products.length}</strong> produk
             {products.length >= 200 && " (200 terbaru — produk lebih lama tidak tampil di sini)"}
           </span>
-          {(query || statusFilter !== "all" || categoryFilter !== "all") && (
+          {(query || statusFilter !== "all" || categoryFilter !== "all" || csFilter !== "all") && (
             <button
               type="button"
               onClick={() => {
                 setQuery("");
                 setStatusFilter("all");
                 setCategoryFilter("all");
+                setCsFilter("all");
               }}
               className="text-xs font-semibold text-slate-600 hover:text-slate-900 underline"
             >
@@ -736,6 +874,7 @@ export function ProductCatalog({
                 setQuery("");
                 setStatusFilter("all");
                 setCategoryFilter("all");
+                setCsFilter("all");
               }}
               className="mt-4 px-4"
             >
@@ -847,11 +986,51 @@ export function ProductCatalog({
                     </div>
                   </dl>
 
+                  {/* Mobile Delegasi CS row */}
+                  {(() => {
+                    const assigned = (product.cs_whatsapp_ids ?? [])
+                      .map((id) => csById.get(id))
+                      .filter((opt): opt is ProductCsOption => Boolean(opt));
+                    return (
+                      <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-2.5 py-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold uppercase text-slate-500">Delegasi CS</p>
+                          <div className="mt-1 flex flex-wrap items-center gap-1">
+                            {assigned.length === 0 ? (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-600">
+                                Rotasi global
+                              </span>
+                            ) : (
+                              assigned.map((opt) => (
+                                <span
+                                  key={opt.id}
+                                  className="inline-flex max-w-full items-center gap-1 truncate rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800"
+                                >
+                                  {csOptionLabel(opt)}
+                                </span>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => openCsDialog(product)}
+                          aria-label={`Ubah delegasi CS ${product.title}`}
+                        >
+                          Ubah CS
+                        </Button>
+                      </div>
+                    );
+                  })()}
+
                   <div className="mt-3 flex gap-2">
                     <ProductActions
                       product={product}
                       onDelete={setDeleteTarget}
                       onEmbed={setEmbedTarget}
+                      onAssignCs={openCsDialog}
                       onCopyId={(id) => void copyText(String(id), "Content ID")}
                       fullWidth
                     />
@@ -866,12 +1045,13 @@ export function ProductCatalog({
             <Table>
               <TableHeader>
                 <TableRow className="bg-slate-50/80 text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
-                  <TableHead className="py-3 pl-5 pr-4 w-[340px]">Produk</TableHead>
-                  <TableHead className="py-3 px-4 w-[160px]">Harga</TableHead>
-                  <TableHead className="py-3 px-4 w-[180px]">Content ID</TableHead>
-                  <TableHead className="py-3 px-4 w-[100px]">Varian</TableHead>
+                  <TableHead className="py-3 pl-5 pr-4 w-[320px]">Produk</TableHead>
+                  <TableHead className="py-3 px-4 w-[150px]">Harga</TableHead>
+                  <TableHead className="py-3 px-4 w-[130px]">Content ID</TableHead>
+                  <TableHead className="py-3 px-4 w-[210px]">Delegasi CS</TableHead>
+                  <TableHead className="py-3 px-4 w-[90px]">Varian</TableHead>
                   <TableHead className="py-3 px-4 w-[110px]">Status</TableHead>
-                  <TableHead className="py-3 pr-5 pl-4 text-right w-[90px]">Aksi</TableHead>
+                  <TableHead className="py-3 pr-5 pl-4 text-right w-[80px]">Aksi</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -949,6 +1129,51 @@ export function ProductCatalog({
                         </button>
                       </TableCell>
 
+                      {/* CS Delegation */}
+                      <TableCell className="py-3.5 px-4 whitespace-normal">
+                        {(() => {
+                          const assigned = (product.cs_whatsapp_ids ?? [])
+                            .map((id) => csById.get(id))
+                            .filter((opt): opt is ProductCsOption => Boolean(opt));
+                          const visible = assigned.slice(0, 2);
+                          const overflow = assigned.length - visible.length;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => openCsDialog(product)}
+                              className="group flex w-full items-center justify-between gap-2 rounded-lg border border-transparent px-2 py-1.5 text-left transition-colors hover:border-slate-200 hover:bg-slate-50"
+                              aria-label={`Ubah delegasi CS ${product.title}`}
+                              title="Klik untuk mengubah delegasi CS produk ini"
+                            >
+                              <span className="flex min-w-0 flex-wrap items-center gap-1">
+                                {assigned.length === 0 ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-600">
+                                    Rotasi global
+                                  </span>
+                                ) : (
+                                  <>
+                                    {visible.map((opt) => (
+                                      <span
+                                        key={opt.id}
+                                        className="inline-flex max-w-[140px] items-center truncate rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800"
+                                      >
+                                        {csOptionLabel(opt)}
+                                      </span>
+                                    ))}
+                                    {overflow > 0 && (
+                                      <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-700">
+                                        +{overflow}
+                                      </span>
+                                    )}
+                                  </>
+                                )}
+                              </span>
+                              <Pencil className="size-3.5 shrink-0 text-slate-400 transition-colors group-hover:text-slate-700" aria-hidden="true" />
+                            </button>
+                          );
+                        })()}
+                      </TableCell>
+
                       {/* Variant count */}
                       <TableCell className="py-3.5 px-4 font-semibold text-slate-700 text-xs">
                         {product.variants?.length || 0} varian
@@ -993,6 +1218,7 @@ export function ProductCatalog({
                           product={product}
                           onDelete={setDeleteTarget}
                           onEmbed={setEmbedTarget}
+                          onAssignCs={openCsDialog}
                           onCopyId={(id) => void copyText(String(id), "Content ID")}
                         />
                       </TableCell>
@@ -1231,6 +1457,136 @@ export function ProductCatalog({
               </p>
             </div>
           ) : null}
+        </DialogContent>
+      </Dialog>
+
+      {/* CS Delegation Dialog */}
+      <Dialog
+        open={Boolean(csTarget)}
+        onOpenChange={(open) => {
+          if (!open && !savingCs) setCsTarget(null);
+        }}
+      >
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Users className="size-5 text-emerald-700" />
+              <span>Delegasi CS WhatsApp</span>
+            </DialogTitle>
+            <DialogDescription>
+              Atur CS yang menerima order untuk{" "}
+              <strong className="text-slate-900">{csTarget?.title}</strong>. Kosongkan semua bila produk ikut rotasi global semua CS utama.
+            </DialogDescription>
+          </DialogHeader>
+
+          {csOptions.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-600">
+              Belum ada nomor WhatsApp CS terdaftar.{" "}
+              <a
+                href="/admin/settings/whatsapp"
+                className="font-semibold text-slate-900 underline underline-offset-2"
+              >
+                Tambah nomor CS di Pengaturan → Nomor WhatsApp
+              </a>
+              .
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
+                <span>
+                  {csDraftIds.length === 0
+                    ? "Mode saat ini: Rotasi global (semua CS utama aktif)"
+                    : `${csDraftIds.length} CS dipilih untuk produk ini`}
+                </span>
+                {csDraftIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setCsDraftIds([])}
+                    disabled={savingCs}
+                    className="font-semibold text-slate-700 underline underline-offset-2 hover:text-slate-950"
+                  >
+                    Ikut rotasi global
+                  </button>
+                )}
+              </div>
+
+              <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                {csOptions.map((option) => {
+                  const checked = csDraftIds.includes(option.id);
+                  return (
+                    <label
+                      key={option.id}
+                      className={`flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-xs transition-colors ${
+                        checked
+                          ? "border-emerald-300 bg-emerald-50/60"
+                          : "border-slate-200 bg-white hover:bg-slate-50"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 size-4 rounded border-slate-300 accent-emerald-700"
+                        checked={checked}
+                        disabled={savingCs}
+                        onChange={(event) => toggleDraftCs(option.id, event.target.checked)}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-slate-900">
+                            {csOptionLabel(option)}
+                          </span>
+                          {option.admin_username && (
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-700">
+                              @{option.admin_username}
+                            </span>
+                          )}
+                          {option.is_backup && (
+                            <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800">
+                              Backup
+                            </span>
+                          )}
+                          {!option.is_active && (
+                            <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">
+                              Nonaktif
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-0.5 block font-mono text-xs text-slate-500">
+                          {formatWhatsappDisplay(option.phone)} ·{" "}
+                          {option.daily_lead_limit > 0
+                            ? `Kuota ${option.daily_lead_limit}/hari WIB`
+                            : "Kuota tak terbatas"}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="text-right">
+                <a
+                  href="/admin/settings/whatsapp"
+                  className="text-xs font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
+                >
+                  Kelola nomor & kuota CS →
+                </a>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={savingCs}>
+                Batal
+              </Button>
+            </DialogClose>
+            <Button
+              type="button"
+              disabled={savingCs || csOptions.length === 0}
+              onClick={() => void saveCsDelegation()}
+            >
+              {savingCs ? "Menyimpan..." : "Simpan Delegasi CS"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

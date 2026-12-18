@@ -75,6 +75,96 @@ export async function updateProductActiveStatus(
   return Boolean(result.meta.changes);
 }
 
+export type ProductCsAssignmentPayload = {
+  id: number;
+  cs_whatsapp_ids: number[];
+};
+
+type ProductCsAssignmentParseResult =
+  | { value: ProductCsAssignmentPayload }
+  | { error: string };
+
+/**
+ * Matches a lightweight PATCH `{ id, cs_whatsapp_ids }` from the product
+ * catalog table so operators can reassign per-product CS pools inline without
+ * resubmitting all product fields & variants (PRD A48, REQ-284).
+ */
+export function parseProductCsAssignmentPayload(
+  input: unknown,
+): ProductCsAssignmentParseResult | null {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+
+  const record = input as Record<string, unknown>;
+  const keys = Object.keys(record);
+  const isCsOnlyPayload =
+    Object.hasOwn(record, "cs_whatsapp_ids") &&
+    keys.every((key) => key === "id" || key === "cs_whatsapp_ids");
+  if (!isCsOnlyPayload) return null;
+
+  const productId =
+    typeof record.id === "number"
+      ? record.id
+      : typeof record.id === "string" && /^\d+$/.test(record.id)
+        ? Number(record.id)
+        : Number.NaN;
+  if (!Number.isSafeInteger(productId) || productId <= 0) {
+    return { error: "ID produk tidak valid." };
+  }
+  if (!Array.isArray(record.cs_whatsapp_ids)) {
+    return { error: "Daftar delegasi CS tidak valid." };
+  }
+
+  const seen = new Set<number>();
+  const csWhatsappIds: number[] = [];
+  for (const raw of record.cs_whatsapp_ids) {
+    const id = typeof raw === "number" ? raw : Number(raw);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return { error: "ID nomor WhatsApp CS tidak valid." };
+    }
+    if (!seen.has(id)) {
+      seen.add(id);
+      csWhatsappIds.push(id);
+    }
+  }
+  if (csWhatsappIds.length > 30) {
+    return { error: "Maksimal 30 nomor CS per produk." };
+  }
+
+  return {
+    value: {
+      id: productId,
+      cs_whatsapp_ids: csWhatsappIds,
+    },
+  };
+}
+
+export async function updateProductCsAssignments(
+  database: D1Database,
+  payload: ProductCsAssignmentPayload,
+): Promise<boolean> {
+  const existing = await database
+    .prepare("SELECT id FROM products WHERE id = ? LIMIT 1")
+    .bind(payload.id)
+    .first<{ id: number }>();
+  if (!existing) return false;
+
+  const now = new Date().toISOString();
+  await database.batch([
+    database
+      .prepare("DELETE FROM product_cs_assignments WHERE product_id = ?")
+      .bind(payload.id),
+    ...payload.cs_whatsapp_ids.map((waId) =>
+      database
+        .prepare(
+          `INSERT OR IGNORE INTO product_cs_assignments (product_id, whatsapp_number_id, created_at)
+           SELECT ?, id, ? FROM whatsapp_numbers WHERE id = ?`,
+        )
+        .bind(payload.id, now, waId),
+    ),
+  ]);
+  return true;
+}
+
 type ParsedVariant = {
   id?: number;
   sku: string;
