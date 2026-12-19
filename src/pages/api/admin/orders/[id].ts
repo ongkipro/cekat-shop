@@ -49,7 +49,7 @@ import {
   resolveEligibleShippingRates,
   ShippingQuoteError,
 } from '../../../../lib/shipping-quote';
-import { pluginContext } from '../../../../plugins/registry';
+import { pluginContext, scheduleOrderEvent } from '../../../../plugins/registry';
 import { getKelolaConfig, kelolaOrderState, resendOrderToKelola } from '../../../../plugins/kelola/sync';
 
 /** The Kelola config when the plugin is active, else `undefined` (plugin off). */
@@ -617,12 +617,28 @@ export const PATCH: APIRoute = async ({ params, request, locals }) => {
       if (!result.meta?.changes) {
         return jsonError('Status order baru saja berubah. Muat ulang halaman.', 409);
       }
+      const previousEffective = deriveEffectiveCsClosing({
+        shippingStatus: current.shipping_status,
+        paymentStatus: current.payment_status,
+        stockRestoredAt: current.stock_restored_at,
+        csClosingStatus: current.cs_closing_status,
+      });
       const effective = deriveEffectiveCsClosing({
         shippingStatus: current.shipping_status,
         paymentStatus: current.payment_status,
         stockRestoredAt: current.stock_restored_at,
         csClosingStatus: nextClosing,
       });
+      scheduleOrderEvent(
+        db,
+        {
+          type: 'order.cs_closing_changed',
+          orderId: current.id,
+          changedBy: 'operator',
+          previousStatus: previousEffective,
+        },
+        locals,
+      );
       return jsonOk({
         message:
           nextClosing === 'closed'
@@ -647,6 +663,15 @@ export const PATCH: APIRoute = async ({ params, request, locals }) => {
     if (action === 'link-accepted-dispatch') {
       const linked = await linkAcceptedMengantarShipment(db, current.id);
       if (!linked) return jsonError('Order tidak sedang menunggu penautan paket Mengantar.', 409);
+      scheduleOrderEvent(
+        db,
+        {
+          type: 'shipment.status_updated',
+          orderId: current.id,
+          shippingStatus: 'processing',
+        },
+        locals,
+      );
       return jsonOk({ message: `${current.order_number} ditautkan ke paket Mengantar ${linked}.` });
     }
     if (action === 'release-dispatch-unknown') {
@@ -1024,18 +1049,19 @@ export const PATCH: APIRoute = async ({ params, request, locals }) => {
       const hasLifecycleChange =
         action !== 'dispatch-order' &&
         (nextPaymentStatus !== undefined || nextShippingStatus !== undefined);
+      const lifecycleOutcome = hasLifecycleChange
+        ? await applyOrderLifecycleMutation(
+            db,
+            current,
+            {
+              paymentStatus: nextPaymentStatus,
+              shippingStatus: nextShippingStatus,
+            },
+            mutation,
+          )
+        : null;
       const updated = hasLifecycleChange
-        ? (
-            await applyOrderLifecycleMutation(
-              db,
-              current,
-              {
-                paymentStatus: nextPaymentStatus,
-                shippingStatus: nextShippingStatus,
-              },
-              mutation,
-            )
-          ).updated
+        ? Boolean(lifecycleOutcome?.updated)
         : Boolean((await mutation.run()).meta?.changes);
       if (!updated) {
         return destinationEditGuard
@@ -1059,6 +1085,7 @@ export const PATCH: APIRoute = async ({ params, request, locals }) => {
       // paid. The unique constraint keeps this and the AutoLaris reconciliation
       // path from both notifying for the same order (REQ-148).
       if (
+        hasLifecycleChange &&
         PAID_STATUSES.has(resolvedPaymentStatus) &&
         !PAID_STATUSES.has(current.payment_status)
       ) {
@@ -1072,6 +1099,26 @@ export const PATCH: APIRoute = async ({ params, request, locals }) => {
             totalAmount: resolvedTotalAmount,
           }),
         });
+        scheduleOrderEvent(db, { type: 'payment.received', orderId: current.id }, locals);
+      }
+      if (hasLifecycleChange) {
+        const becameCancelled =
+          (nextShippingStatus === 'cancelled' && current.shipping_status !== 'cancelled') ||
+          Boolean(lifecycleOutcome?.stockRestored && nextShippingStatus !== 'returned');
+        if (becameCancelled) {
+          scheduleOrderEvent(db, { type: 'order.cancelled', orderId: current.id }, locals);
+        } else if (nextShippingStatus !== undefined && nextShippingStatus !== current.shipping_status) {
+          scheduleOrderEvent(
+            db,
+            {
+              type: 'shipment.status_updated',
+              orderId: current.id,
+              shippingStatus: nextShippingStatus,
+              cnoteNo: current.cnote_no,
+            },
+            locals,
+          );
+        }
       }
       // A manual transfer is confirmed here and nowhere else, so this is its
       // Purchase. Best effort, like the AutoLaris path: the payment is already

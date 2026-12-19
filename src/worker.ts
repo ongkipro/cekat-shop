@@ -22,7 +22,8 @@ import { enqueuePurchaseForPaidOrder, sweepMissedCodPurchases } from "./lib/paid
 import { envTenantConfig } from "./lib/tenant.ts";
 import { drainCapiOutboxBacklog, purgeExpiredCapiOutboxEvents } from "./lib/capi-outbox.ts";
 import { getStoreAdsConfig } from "./lib/store-ads.ts";
-import { runPluginCron } from "./plugins/registry.ts";
+import { dispatchOrderEvent, runPluginCron } from "./plugins/registry.ts";
+import { purgeExpiredOpsIdempotencyKeys } from "./lib/ops-cs-closing.ts";
 import {
   drainGoogleAdsConversionOutbox,
   purgeExpiredGoogleAdsConversions,
@@ -62,6 +63,9 @@ async function runScheduledMaintenance(
   const purgedRateLimitWindows = await housekeeping(
     "scheduled-rate-limit-purge-failed",
     () => purgeExpiredRateLimits(env.OMS_DB, new Date(scheduledTime)),
+  );
+  await housekeeping("scheduled-ops-idempotency-purge-failed", () =>
+    purgeExpiredOpsIdempotencyKeys(env.OMS_DB, new Date(scheduledTime)),
   );
   const expiredPaymentInstructions = await housekeeping(
     "scheduled-payment-expiry-failed",
@@ -126,6 +130,9 @@ async function runScheduledMaintenance(
       // retried by its outbox and must never roll a paid order back.
       console.error("scheduled-paid-order-purchase-failed", { orderId, error });
     }
+    await dispatchOrderEvent(env.OMS_DB, { type: "payment.received", orderId }, env).catch(
+      (error) => console.error("scheduled-payment-plugin-event-failed", { orderId, error }),
+    );
   }
   // The outbox had no clock of its own: `drainCapiOutbox` was reachable only
   // from `/api/meta-event` and `/api/v1/tracking/events`, so a delivery that

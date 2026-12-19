@@ -22,7 +22,7 @@ const sidebarDefaultOpen = Astro.cookies.get('sidebar_state')?.value !== 'false'
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="robots" content="noindex, nofollow" />
-    <meta name="theme-color" content={ADMIN_ACCENT} />
+    <meta name="theme-color" content="#171717" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -34,9 +34,20 @@ const sidebarDefaultOpen = Astro.cookies.get('sidebar_state')?.value !== 'false'
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
     <link rel="icon" type="image/svg+xml" href="/images/logo.svg" />
     <link rel="apple-touch-icon" href="/favicon-192.png" />
+    <script is:inline>
+      (function () {
+        try {
+          var stored = window.localStorage.getItem('adsbook_admin_theme');
+          var theme = stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system';
+          var isDark = theme === 'dark' || (theme === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.dataset.theme = theme;
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body
-    class="admin-shell flex h-dvh overflow-hidden bg-[#f6f7f9] text-slate-900 antialiased"
+    class="admin-shell flex h-dvh overflow-hidden bg-background text-foreground antialiased"
     style={`--admin-accent:${ADMIN_ACCENT}`}
   >
     <a href="#admin-main" class="btn-secondary sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50">Lewati ke konten utama</a>

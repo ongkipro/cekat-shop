@@ -287,4 +287,58 @@ test('InsightsReport renders populated source, variant, location, and heatmap da
   assert.match(districts, /Kecamatan/);
   const times = await renderIsland('InsightsReport.tsx', 'InsightsReport', { report: 'times', initialData: { total: 168, max: 1, cells: Array.from({ length: 7 }, () => Array(24).fill(1)) } });
   assert.match(times.replace(/<!--.*?-->/g, ''), /23:00/);
+  const cs = await renderIsland('InsightsReport.tsx', 'InsightsReport', {
+    report: 'cs',
+    mayReadOrders: true,
+    mayManageSla: true,
+    initialData: {
+      sla_config: { response_target_minutes: 5, closing_target_minutes: 120, work_hours_enabled: false, work_start: '08:00', work_end: '21:00' },
+      rows: [{
+        key: 'wa:1', whatsapp_id: 1, label: 'CS Rani', phone: '6281111111111', operator_username: 'rani',
+        is_active: true, is_backup: false, daily_lead_limit: 20, today_used: 4, abandoned_leads: 2,
+        total_orders: 10, live_orders: 9, followed_orders: 8, unfollowed_orders: 2, follow_up_rate: 80,
+        closing_orders: 6, lost_orders: 1, open_orders: 3, closing_rate: 60, cancelled_orders: 0,
+        delivered_orders: 4, returned_orders: 0, rts_rate: 0, cod_orders: 7, prepaid_orders: 3,
+        overflow_orders: 0, revenue: 1500000, aov: 166667, responded_measured: 8, within_response_sla: 7,
+        breached_response_sla: 1, overdue_unfollowed: 1, pending_within_sla: 1, response_sla_rate: 77.78,
+        avg_response_minutes: 4.2, median_response_minutes: 3.5, p90_response_minutes: 8,
+        closed_measured: 6, within_closing_sla: 5, closing_sla_rate: 83.33, avg_closing_minutes: 45,
+      }],
+      totals: {
+        abandoned_leads: 2, total_orders: 10, live_orders: 9, followed_orders: 8, unfollowed_orders: 2,
+        follow_up_rate: 80, closing_orders: 6, lost_orders: 1, open_orders: 3, closing_rate: 60,
+        cancelled_orders: 0, delivered_orders: 4, returned_orders: 0, rts_rate: 0, cod_orders: 7,
+        prepaid_orders: 3, overflow_orders: 0, revenue: 1500000, aov: 166667, responded_measured: 8,
+        within_response_sla: 7, breached_response_sla: 1, overdue_unfollowed: 1, pending_within_sla: 1,
+        response_sla_rate: 77.78, avg_response_minutes: 4.2, median_response_minutes: 3.5,
+        p90_response_minutes: 8, fastest_response_minutes: 1.2, slowest_response_minutes: 11,
+        closed_measured: 6, within_closing_sla: 5, closing_sla_rate: 83.33, avg_closing_minutes: 45,
+        median_closing_minutes: 40,
+      },
+      response_buckets: [{ key: 'within_sla', label: 'Masuk SLA (≤ 5 mnt)', count: 7, share: 70 }],
+      daily_trend: [{ date: '2026-12-18', orders: 10, closing_orders: 6, closing_rate: 60, within_sla: 7, sla_eligible: 9, sla_rate: 77.78, avg_response_minutes: 4.2, revenue: 1500000 }],
+      overdue_queue: [{ id: 103, order_number: 'INV-SLA-103', created_at: '2026-12-18T02:30:00.000Z', total_amount: 180000, payment_method: 'cod', assigned_whatsapp_id: 1, cs_label: 'CS Rani', elapsed_minutes: 30, overdue_minutes: 25 }],
+      overdue_total: 1,
+    },
+  });
+  assert.match(cs, /Atur Target SLA/);
+  assert.match(cs, /CS Rani/);
+  assert.match(cs, /INV-SLA-103/);
+  assert.match(cs, /assigned_whatsapp_id=1/);
+
+  const csaiWh = await renderIsland('CsaiWebhooksSettings.tsx', 'CsaiWebhooksSettings', {
+    initialData: {
+      configured: true,
+      webhook_url_masked: 'https://hooks.csai.example/v1/tok_…90ab',
+      abandoned_grace_minutes: 20,
+      summary: { last_delivered_at: '2026-12-18T10:00:00.000Z', delivered_24h: 12, pending_24h: 1, failed_24h: 0 },
+      recent_deliveries: [{
+        id: 1, unique_id: 'order.created:10', event_type: 'order.created', order_id: 10,
+        status: 'delivered', attempts: 1, last_status_code: 200, last_error: null,
+        next_retry_at: null, delivered_at: '2026-12-18T10:00:00.000Z', created_at: '2026-12-18T10:00:00.000Z',
+      }],
+    },
+  });
+  assert.match(csaiWh, /Endpoint &amp; Signing Secret/);
+  assert.match(csaiWh, /order\.created:10/);
 });

@@ -13,16 +13,14 @@ import {
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
 import { StoreMark } from "./StoreMark";
-import { BookOpen, ChevronRight, Sparkles } from "lucide-react";
+import { BookOpen, ChevronRight, Search, Sparkles } from "lucide-react";
 import {
-  ADMIN_ACCENT,
   getVisibleNavGroups,
   isAdminNavHrefActive,
   profileNavItem,
   type AdminRole,
 } from "./admin-navigation";
 import { CMS_VERSION } from "@/lib/version";
-
 
 export function AppSidebar({
   activeMenu,
@@ -34,6 +32,7 @@ export function AppSidebar({
   adminRole,
   restricted = false,
   onOpenChangelog,
+  onOpenSearch,
   docsHref,
 }: {
   activeMenu: string;
@@ -45,6 +44,7 @@ export function AppSidebar({
   adminRole: AdminRole;
   restricted?: boolean;
   onOpenChangelog?: () => void;
+  onOpenSearch?: () => void;
   /** Set only for a role that may open /admin/docs. */
   docsHref?: string;
 }) {
@@ -61,34 +61,63 @@ export function AppSidebar({
   const groups = restricted ? [] : getVisibleNavGroups(adminRole);
 
   return (
-    <Sidebar variant="sidebar" collapsible="icon" className="border-r-0">
-      <SidebarHeader className="px-3 pb-2 pt-3">
+    <Sidebar variant="sidebar" collapsible="icon">
+      <SidebarHeader className="gap-2 border-b border-sidebar-border px-2.5 py-2.5">
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild size="lg" tooltip={`${storeName} Dashboard`} className="h-14 rounded-xl px-2 hover:bg-sidebar-accent">
-              <a href={restricted ? profileNavItem.href : "/admin/dashboard"} aria-label={restricted ? "Buka keamanan akun" : `Buka dashboard ${storeName}`}>
-                <StoreMark logo={siteLogo} name={storeName} className="size-9" />
-                <span className="grid-cols-1 grid min-w-0 flex-1 text-left leading-tight">
-                  <span className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">{storeName}</span>
-                  <span className="truncate text-xs text-slate-500">{displayDomain}</span>
+            <SidebarMenuButton
+              asChild
+              size="lg"
+              tooltip={`${storeName} Dashboard`}
+              className="rounded-lg px-2 hover:bg-sidebar-accent"
+            >
+              <a
+                href={restricted ? profileNavItem.href : "/admin/dashboard"}
+                aria-label={restricted ? "Buka keamanan akun" : `Buka dashboard ${storeName}`}
+              >
+                <StoreMark logo={siteLogo} name={storeName} className="size-8" />
+                <span className="grid min-w-0 flex-1 grid-cols-1 text-left leading-tight">
+                  <span className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">
+                    {storeName}
+                  </span>
+                  <span className="truncate text-xs text-muted-foreground">{displayDomain}</span>
                 </span>
               </a>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
+
+        {!restricted && onOpenSearch && (
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            className="flex h-8 w-full items-center gap-2 rounded-md border border-sidebar-border bg-background px-2.5 text-left text-xs text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:hidden"
+          >
+            <Search className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">Cari halaman…</span>
+            <kbd className="rounded border border-border bg-muted px-1 font-mono text-xs text-muted-foreground">
+              ⌘K
+            </kbd>
+          </button>
+        )}
       </SidebarHeader>
 
-      <SidebarContent className="px-2 pb-28 group-data-[collapsible=icon]:pb-28">
+      <SidebarContent className="px-2 py-2">
         {restricted && (
           <SidebarGroup className="py-1">
-            <SidebarGroupLabel className="mb-0.5 h-6 px-2 text-xs font-medium uppercase tracking-wider text-slate-400">
+            <SidebarGroupLabel className="mb-0.5 h-6 px-2 text-xs font-medium text-muted-foreground">
               Keamanan akun
             </SidebarGroupLabel>
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive tooltip={profileNavItem.label} className="h-9 rounded-lg px-2.5 font-medium group-data-[collapsible=icon]:size-10!" style={{ backgroundColor: `${ADMIN_ACCENT}12`, color: ADMIN_ACCENT }}>
+                <SidebarMenuButton
+                  asChild
+                  isActive
+                  tooltip={profileNavItem.label}
+                  className="h-9 rounded-md px-2.5 font-medium"
+                >
                   <a href={profileNavItem.href} aria-current="page">
-                    <profileNavItem.icon className="size-[17px]" aria-hidden="true" />
+                    <profileNavItem.icon className="size-4" aria-hidden="true" />
                     <span>{profileNavItem.label}</span>
                   </a>
                 </SidebarMenuButton>
@@ -96,9 +125,10 @@ export function AppSidebar({
             </SidebarMenu>
           </SidebarGroup>
         )}
+
         {groups.map((group) => (
-          <SidebarGroup key={group.label} className="py-1">
-            <SidebarGroupLabel className="mb-0.5 h-6 px-2 text-xs font-semibold uppercase tracking-[0.06em] text-slate-400">
+          <SidebarGroup key={group.label} className="py-1.5">
+            <SidebarGroupLabel className="mb-0.5 h-6 px-2 text-xs font-medium text-muted-foreground">
               {group.label}
             </SidebarGroupLabel>
             <SidebarMenu>
@@ -109,12 +139,6 @@ export function AppSidebar({
                   isAdminNavHrefActive(currentPath, child.href),
                 );
                 const overviewActive = !activeChild && isAdminNavHrefActive(currentPath, item.href);
-                const itemStyle = active
-                  ? {
-                      backgroundColor: `${ADMIN_ACCENT}12`,
-                      color: ADMIN_ACCENT,
-                    }
-                  : undefined;
 
                 return (
                   <SidebarMenuItem key={item.id}>
@@ -122,35 +146,27 @@ export function AppSidebar({
                       asChild
                       isActive={active}
                       tooltip={children.length > 0 ? `${item.label} · memiliki submenu` : item.label}
-                      className="relative h-9 rounded-lg px-2.5 font-normal text-slate-600 hover:bg-slate-100 hover:text-slate-950 data-[active=true]:font-medium group-data-[collapsible=icon]:size-10!"
-                      style={itemStyle}
+                      className="h-9 rounded-md px-2.5 text-sm font-normal text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[active=true]:bg-sidebar-accent data-[active=true]:font-medium data-[active=true]:text-sidebar-accent-foreground"
                     >
                       <a
                         href={item.href}
                         aria-current={overviewActive ? "page" : undefined}
                       >
-                        {active && (
-                          <span
-                            className="absolute left-0 top-1.5 bottom-1.5 w-1 rounded-r-full"
-                            style={{ backgroundColor: ADMIN_ACCENT }}
-                            aria-hidden="true"
-                          />
-                        )}
-                        <item.icon className="size-[17px]" aria-hidden="true" />
+                        <item.icon className="size-4 shrink-0" aria-hidden="true" />
                         <span className="min-w-0 flex-1 truncate">
                           {item.label}
                           {children.length > 0 && <span className="sr-only"> · memiliki submenu</span>}
                         </span>
                         {children.length > 0 && (
                           <ChevronRight
-                            className={`ml-auto size-3.5 shrink-0 group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:right-0.5 group-data-[collapsible=icon]:top-0.5 group-data-[collapsible=icon]:size-2.5 ${active ? "rotate-90" : ""}`}
+                            className={`ml-auto size-3.5 shrink-0 text-muted-foreground group-data-[collapsible=icon]:hidden ${active ? "rotate-90 text-sidebar-accent-foreground" : ""}`}
                             aria-hidden="true"
                           />
                         )}
                       </a>
                     </SidebarMenuButton>
                     {active && children.length > 0 && (
-                      <SidebarMenuSub className="mr-0 gap-0.5 border-slate-200/90 py-1">
+                      <SidebarMenuSub className="mr-0 gap-0.5 border-sidebar-border py-1">
                         {children.map((child) => {
                           const childActive = isAdminNavHrefActive(currentPath, child.href);
 
@@ -159,7 +175,7 @@ export function AppSidebar({
                               <SidebarMenuSubButton
                                 asChild
                                 isActive={childActive}
-                                className="h-8 rounded-md px-2 text-sm font-normal text-slate-500 hover:bg-slate-100 hover:text-slate-950 data-[active=true]:font-medium data-[active=true]:text-blue-700"
+                                className="h-8 rounded-md px-2 text-sm font-normal text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[active=true]:bg-sidebar-accent/80 data-[active=true]:font-medium data-[active=true]:text-sidebar-accent-foreground"
                               >
                                 <a
                                   href={child.href}
@@ -167,7 +183,7 @@ export function AppSidebar({
                                 >
                                   <span
                                     aria-hidden="true"
-                                    className={`size-1.5 shrink-0 rounded-full ${childActive ? "bg-blue-600" : "bg-slate-300"}`}
+                                    className={`size-1.5 shrink-0 rounded-full ${childActive ? "bg-foreground" : "bg-muted-foreground/40"}`}
                                   />
                                   <span>{child.label}</span>
                                 </a>
@@ -185,12 +201,7 @@ export function AppSidebar({
         ))}
       </SidebarContent>
 
-      {/* The product card: what this admin is, its docs and what changed.
-          Keluar lives in the account menu in the top bar. It floats over the
-          menu's last rows as frosted glass (Paduka, 2026-11-01); the menu's
-          bottom padding keeps its last item reachable above it. Collapsed
-          (icon rail) it is two icons: Docs and the version. */}
-      <SidebarFooter className="pointer-events-none absolute inset-x-0 bottom-0 z-10 p-2 *:pointer-events-auto">
+      <SidebarFooter className="border-t border-sidebar-border p-2">
         <SidebarMenu className="hidden gap-1 group-data-[collapsible=icon]:flex">
           {docsHref && (
             <SidebarMenuItem>
@@ -198,7 +209,6 @@ export function AppSidebar({
                 asChild
                 isActive={docsActive}
                 tooltip="Docs · API & CLI"
-                className="h-10 bg-white/55 ring-1 ring-slate-900/5 backdrop-blur-md hover:bg-white/75"
               >
                 <a href={docsHref} aria-current={docsActive ? "page" : undefined}>
                   <BookOpen aria-hidden="true" />
@@ -213,29 +223,35 @@ export function AppSidebar({
                 type="button"
                 onClick={onOpenChangelog}
                 tooltip={`What's new · AdsBookCMS v${CMS_VERSION.version}`}
-                className="h-10 bg-white/55 ring-1 ring-slate-900/5 backdrop-blur-md hover:bg-white/75"
               >
-                <img src="/images/adsbook-icon.svg" alt="" width="18" height="18" className="shrink-0" />
+                <Sparkles aria-hidden="true" />
                 <span>v{CMS_VERSION.version}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           )}
         </SidebarMenu>
-        <div className="rounded-xl border border-white/70 bg-white/55 p-1.5 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.35)] ring-1 ring-slate-900/5 backdrop-blur-md backdrop-saturate-150 group-data-[collapsible=icon]:hidden">
-          <div className="flex items-center gap-2.5 px-1 pb-1.5 pt-0.5">
-            <img src="/images/adsbook-icon.svg" alt="" width="24" height="24" className="shrink-0" />
-            <span className="min-w-0 flex-1 text-[13px] font-semibold leading-4 text-slate-900">AdsBookCMS</span>
-            <span className="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 font-mono text-xs font-medium text-blue-700 ring-1 ring-inset ring-blue-600/15">
+
+        <div className="space-y-2 px-1 py-0.5 group-data-[collapsible=icon]:hidden">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <img src="/images/adsbook-icon.svg" alt="" width="20" height="20" className="shrink-0 rounded-sm" />
+              <span className="truncate text-xs font-semibold text-sidebar-foreground">AdsBookCMS</span>
+            </div>
+            <span className="shrink-0 rounded-md border border-sidebar-border bg-background px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
               v{CMS_VERSION.version}
             </span>
           </div>
           {(docsHref || onOpenChangelog) && (
-            <div className={docsHref && onOpenChangelog ? "grid grid-cols-2 gap-1" : "grid grid-cols-1 gap-1"}>
+            <div className={docsHref && onOpenChangelog ? "grid grid-cols-2 gap-1.5" : "grid grid-cols-1 gap-1.5"}>
               {docsHref && (
                 <a
                   href={docsHref}
                   aria-current={docsActive ? "page" : undefined}
-                  className={`flex h-8 items-center justify-center gap-1.5 rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 ${docsActive ? "bg-slate-900 text-white" : "bg-white/70 text-slate-700 ring-1 ring-slate-900/5 hover:bg-white hover:text-slate-950"}`}
+                  className={`flex h-7 items-center justify-center gap-1.5 rounded-md border text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring ${
+                    docsActive
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-sidebar-border bg-background text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                  }`}
                 >
                   <BookOpen className="size-3.5" aria-hidden="true" />
                   Docs
@@ -245,7 +261,7 @@ export function AppSidebar({
                 <button
                   type="button"
                   onClick={onOpenChangelog}
-                  className="flex h-8 items-center justify-center gap-1.5 rounded-lg bg-white/70 text-xs font-medium text-slate-700 ring-1 ring-slate-900/5 transition-colors hover:bg-white hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+                  className="flex h-7 items-center justify-center gap-1.5 rounded-md border border-sidebar-border bg-background text-xs font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
                 >
                   <Sparkles className="size-3.5" aria-hidden="true" />
                   What's new

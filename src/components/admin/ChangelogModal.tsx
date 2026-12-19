@@ -1060,13 +1060,13 @@ interface ChangelogModalProps {
  */
 function ChangeList({ changes, compact = false }: { changes: ChangelogRelease["changes"]; compact?: boolean }) {
   return (
-    <ul className="divide-y divide-slate-100">
+    <ul className="divide-y divide-border">
       {changes.map((item, idx) => (
         <li key={idx} className={`flex gap-3 ${compact ? "py-2.5" : "py-3"} first:pt-1 last:pb-0`}>
-          <CircleCheck className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+          <CircleCheck className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
           <div className="min-w-0">
-            <p className={`${compact ? "text-xs" : "text-sm"} font-medium leading-5 text-slate-900`}>{item.title}</p>
-            <p className="mt-0.5 text-xs leading-5 text-slate-600">{item.description}</p>
+            <p className={`${compact ? "text-xs" : "text-sm"} font-medium leading-5 text-foreground`}>{item.title}</p>
+            <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{item.description}</p>
           </div>
         </li>
       ))}
@@ -1078,54 +1078,51 @@ export function ChangelogModal({ open, onOpenChange }: ChangelogModalProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[85dvh] w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-xl md:max-w-2xl">
-        <DialogHeader className="border-b border-slate-200 px-6 py-4 text-left">
+        <DialogHeader className="border-b border-border px-6 py-4 text-left">
           <div className="flex items-center justify-between pr-8">
-            <DialogTitle className="text-base font-semibold text-slate-950">
+            <DialogTitle className="text-base font-semibold text-foreground">
               What's new
             </DialogTitle>
-            <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-xs font-medium text-slate-600">
+            <span className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-xs font-medium text-muted-foreground">
               v{CMS_VERSION.version}
             </span>
           </div>
-          <DialogDescription className="text-xs text-slate-500">
+          <DialogDescription className="text-xs text-muted-foreground">
             Apa yang berubah di setiap versi AdsBookCMS.
           </DialogDescription>
         </DialogHeader>
 
-        {/* The running release in full; every earlier one a single line that
-            opens in place. Forty releases expanded at once read as one wall
-            of text (Paduka, 2026-11-01). */}
         <div className="flex-1 overflow-y-auto px-6 py-5">
           {CHANGELOG_RELEASES.slice(0, 1).map((rel) => (
             <section key={rel.version} aria-labelledby={`release-${rel.version}`}>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 id={`release-${rel.version}`} className="font-mono text-sm font-semibold text-slate-950">v{rel.version}</h3>
-                {rel.isLatest && <span className="rounded bg-slate-900 px-1.5 py-0.5 text-xs font-medium text-white">Aktif</span>}
-                <time className="text-xs text-slate-500">{rel.date}</time>
+                <h3 id={`release-${rel.version}`} className="font-mono text-sm font-semibold text-foreground">v{rel.version}</h3>
+                {rel.isLatest && <span className="rounded bg-primary px-1.5 py-0.5 text-xs font-medium text-primary-foreground">Aktif</span>}
+                <time className="text-xs text-muted-foreground">{rel.date}</time>
               </div>
-              <p className="mt-2 text-sm leading-6 text-slate-800">{rel.highlight}</p>
+              <p className="mt-2 text-sm leading-6 text-foreground/90">{rel.highlight}</p>
               <div className="mt-3"><ChangeList changes={rel.changes} /></div>
             </section>
           ))}
 
           {CHANGELOG_RELEASES.length > 1 && (
             <section className="mt-6" aria-labelledby="release-history">
-              <h3 id="release-history" className="text-xs font-semibold uppercase tracking-wider text-slate-500">Versi sebelumnya</h3>
-              <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
+              <h3 id="release-history" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Versi sebelumnya</h3>
+              <ul className="mt-2 divide-y divide-border rounded-lg border border-border">
                 {CHANGELOG_RELEASES.slice(1).map((rel) => (
                   <li key={rel.version}>
                     <details className="group">
-                      <summary className="flex cursor-pointer list-none items-start gap-3 px-3.5 py-3 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-300 [&::-webkit-details-marker]:hidden">
+                      <summary className="flex cursor-pointer list-none items-start gap-3 px-3.5 py-3 hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
                         <span className="min-w-0 flex-1">
                           <span className="flex items-baseline gap-2">
-                            <span className="font-mono text-xs font-semibold text-slate-900">v{rel.version}</span>
-                            <time className="text-xs text-slate-400">{rel.date}</time>
+                            <span className="font-mono text-xs font-semibold text-foreground">v{rel.version}</span>
+                            <time className="text-xs text-muted-foreground">{rel.date}</time>
                           </span>
-                          <span className="mt-0.5 block truncate text-xs leading-5 text-slate-600 group-open:whitespace-normal">{rel.highlight}</span>
+                          <span className="mt-0.5 block truncate text-xs leading-5 text-muted-foreground group-open:whitespace-normal">{rel.highlight}</span>
                         </span>
-                        <ChevronDown className="mt-0.5 size-4 shrink-0 text-slate-400 transition-transform group-open:rotate-180" aria-hidden="true" />
+                        <ChevronDown className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
                       </summary>
-                      <div className="border-t border-slate-100 bg-slate-50/50 px-3.5 pb-3 pt-2">
+                      <div className="border-t border-border bg-muted/40 px-3.5 pb-3 pt-2">
                         <ChangeList changes={rel.changes} compact />
                       </div>
                     </details>
@@ -1136,8 +1133,8 @@ export function ChangelogModal({ open, onOpenChange }: ChangelogModalProps) {
           )}
         </div>
 
-        <DialogFooter className="m-0 rounded-none border-t border-slate-200 bg-slate-50/70 px-6 py-3 sm:flex sm:items-center sm:justify-between">
-          <div className="text-xs font-mono text-slate-500">
+        <DialogFooter className="m-0 rounded-none border-t border-border bg-muted/40 px-6 py-3 sm:flex sm:items-center sm:justify-between">
+          <div className="font-mono text-xs text-muted-foreground">
             {CMS_VERSION.coreEngine} · Schema v{CMS_VERSION.schemaVersion}
           </div>
           <DialogClose asChild>

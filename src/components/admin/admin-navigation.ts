@@ -233,14 +233,25 @@ export function getVisibleNavGroups(role: AdminRole) {
       ...group,
       items: group.items
         .filter((item) => visibleIds.has(item.id))
-        .map((item) => role === "admin" && item.id === "settings"
-          ? {
+        .map((item) => {
+          if (role === "admin" && item.id === "settings") {
+            return {
               ...item,
               children: item.children?.filter(
                 (child) => child.href !== "/admin/settings/access",
               ),
-            }
-          : item),
+            };
+          }
+          if (role === "advertiser" && item.id === "analytics") {
+            return {
+              ...item,
+              children: item.children?.filter(
+                (child) => child.href !== "/admin/analytics/cs",
+              ),
+            };
+          }
+          return item;
+        }),
     }))
     .filter((group) => group.items.length > 0);
 }

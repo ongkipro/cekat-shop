@@ -1,27 +1,22 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { buttonVariants } from "../ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
-import { ChevronRight, CircleCheck, CreditCard, GitCompareArrows, PackageCheck, RefreshCw } from "lucide-react";
+import { ChevronRight, CircleCheck, GitCompareArrows, RefreshCw } from "lucide-react";
 import { FilterSelect } from "./filter-bar";
 import { ADMIN_DEFAULT_DATE_FILTER, resolveAdminDateSelection } from "../../lib/admin-date-filter";
 import { AdminDateRangeFilter, type AdminDateSelection } from "./AdminDateRangeFilter";
+import { BarList, ChartCard, DataState, KpiCard } from "./dashboard-primitives";
 
 /**
- * The dashboard (layout by Paduka, 2026-11-01): the period and its comparison
- * sit in one toolbar; six KPI cards; the revenue chart with the comparison
- * drawn inside it beside a compact "Action needed" list, so the chart is on
- * the first screen; then the funnel, the payment mix and the top lists.
- * Metric names are English (Revenue, AOV, Conversion rate, Funnel); the
- * sentences around them stay Indonesian.
- *
- * The dashboard charts every day in the period and aggregates across it, so
- * it reports on a shorter window than the order lists and hides the presets
- * that would exceed it.
+ * The dashboard (Volum layout): period, comparison, and refresh sit in one
+ * toolbar; six neutral KpiCards; the revenue ChartCard (8-col) beside the
+ * Payment mix BarList (4-col); then Action needed, Sales funnel, and Top
+ * products & landing pages in a balanced 3-col operational row.
+ * Metric names are English (Revenue, AOV, Conversion rate, Funnel); surrounding
+ * operator copy stays Indonesian.
  */
-// Recharts is the admin's largest chunk; the cards and "Action needed" paint
-// without it and the chart fills its reserved box when it arrives.
 const DashboardRevenueChart = lazy(() => import("./DashboardRevenueChart"));
 const DASHBOARD_MAX_RANGE_DAYS = 31;
 const DASHBOARD_HIDDEN_PRESETS = ["90d", "180d"] as const;
@@ -87,7 +82,6 @@ type RankingRow = { label: string; revenue: number; orders?: number; units?: num
 type PaymentMethodBucket = { count: number; percentage: number };
 
 const currency = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format;
-/** Axis ticks: "Rp1,2jt", "Rp450rb", "Rp0" — never five identical labels. */
 const compactRupiah = (value: number) => {
   if (value >= 1_000_000) {
     const m = value / 1_000_000;
@@ -96,31 +90,38 @@ const compactRupiah = (value: number) => {
   if (value >= 1_000) return `Rp${Math.round(value / 1_000)}rb`;
   return `Rp${Math.round(value)}`;
 };
-/** Phone size for a KPI value by length: 13 characters ("Rp 12.345.678") at 16px is the most a 360px half-width card holds. */
 const kpiValueSize = (value: string) => (value.length <= 13 ? "text-base" : value.length <= 14 ? "text-sm" : "text-xs");
 const percentage = (value: number) => `${value.toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`;
 const dmy = (value: string) => value.split("-").reverse().join("/");
 const num = (value: unknown) => Number(value) || 0;
 
-/**
- * The change against the comparison. Money and counts move in percent; a
- * rate already is one, so it moves in points. Nothing when there is no
- * comparison or it was empty (a percentage of zero is not actionable).
- */
-function Delta({ current, previous, kind, invert = false }: { current: number; previous: number | undefined; kind: "percent" | "points"; invert?: boolean }) {
-  // Every card carries a chip, so the row reads the same whatever the data:
-  // a change, "baru" when the comparison was empty and this period is not, or
-  // a muted dash when neither has anything to compare.
+function Delta({
+  current,
+  previous,
+  kind,
+  invert = false,
+}: {
+  current: number;
+  previous: number | undefined;
+  kind: "percent" | "points";
+  invert?: boolean;
+}) {
   if (previous === undefined || (kind === "percent" && previous <= 0)) {
     if (kind === "percent" && previous !== undefined && current > 0) {
       return (
-        <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-xs font-semibold text-emerald-700" title="Pembanding kosong; periode ini sudah ada isinya">
+        <span
+          className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400"
+          title="Pembanding kosong; periode ini sudah ada isinya"
+        >
           <span aria-hidden="true">▲</span>baru
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center rounded-full bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-400" title="Belum ada data pembanding">
+      <span
+        className="inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
+        title="Belum ada data pembanding"
+      >
         —<span className="sr-only">Belum ada data pembanding</span>
       </span>
     );
@@ -129,7 +130,12 @@ function Delta({ current, previous, kind, invert = false }: { current: number; p
   const rounded = Math.round(change * 10) / 10;
   if (!Number.isFinite(rounded)) return null;
   const good = invert ? rounded < 0 : rounded > 0;
-  const tone = rounded === 0 ? "text-slate-500 bg-slate-100" : good ? "text-emerald-700 bg-emerald-50" : "text-rose-700 bg-rose-50";
+  const tone =
+    rounded === 0
+      ? "bg-muted text-muted-foreground"
+      : good
+        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+        : "bg-rose-500/15 text-rose-700 dark:text-rose-400";
   const sign = rounded > 0 ? "▲" : rounded < 0 ? "▼" : "•";
   const value = `${Math.abs(rounded).toLocaleString("id-ID", { maximumFractionDigits: 1 })}${kind === "percent" ? "%" : " pt"}`;
   return (
@@ -144,11 +150,16 @@ function Delta({ current, previous, kind, invert = false }: { current: number; p
 function LoadingState() {
   return (
     <div className="space-y-4" aria-label="Memuat dashboard" aria-busy="true">
-      <Skeleton className="h-11 rounded-xl" />
+      <Skeleton className="h-10 rounded-lg" />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        {Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-28 rounded-xl" />)}
+        {Array.from({ length: 6 }).map((_, index) => (
+          <Skeleton key={index} className="h-28 rounded-lg" />
+        ))}
       </div>
-      <Skeleton className="h-72 rounded-xl" />
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <Skeleton className="h-80 rounded-lg xl:col-span-8" />
+        <Skeleton className="h-80 rounded-lg xl:col-span-4" />
+      </div>
     </div>
   );
 }
@@ -159,16 +170,18 @@ export function AnalyticsDashboard({
   showInsights = false,
 }: {
   showPaymentsLink?: boolean;
-  /** Roles that work the order list see "Action needed" (its endpoint is theirs). */
   showAttention?: boolean;
-  /** Roles that may read the Analitik menu see its top products and pages. */
   showInsights?: boolean;
 }) {
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
-  const [dateSelection, setDateSelection] = useState<AdminDateSelection>({ filter: ADMIN_DEFAULT_DATE_FILTER, start: "", end: "" });
+  const [dateSelection, setDateSelection] = useState<AdminDateSelection>({
+    filter: ADMIN_DEFAULT_DATE_FILTER,
+    start: "",
+    end: "",
+  });
   const [compare, setCompare] = useState<CompareChoice>("auto");
   const [attention, setAttention] = useState<{ items: AttentionItem[]; capped: boolean; at: number } | null>(null);
   const [attentionError, setAttentionError] = useState("");
@@ -182,8 +195,6 @@ export function AnalyticsDashboard({
       if (showLoading) setLoading(true);
       else setRefreshing(true);
       setError("");
-      // One resolver for every period, named or explicit. A period this
-      // surface cannot answer for is reported, not quietly swapped (REQ-157).
       const resolved = resolveAdminDateSelection(selection.filter, {
         customRange: { start: selection.start, end: selection.end },
         maxCustomRangeDays: DASHBOARD_MAX_RANGE_DAYS,
@@ -203,9 +214,6 @@ export function AnalyticsDashboard({
       }
       if (compareChoice !== "auto") query.set("compare", compareChoice);
 
-      // The Analitik menu's own rankings over the same days, requested beside
-      // the cards rather than after them (it was a second round trip), not
-      // awaited: the cards paint first, and a failure hides this card only.
       if (showInsights && start && end) {
         const rangeQuery = `date_filter=custom&date_start=${start}&date_end=${end}`;
         const read = async (path: string) => {
@@ -219,7 +227,10 @@ export function AnalyticsDashboard({
             if (sequence !== requestSequence.current) return;
             setRankings({
               products: products.slice(0, 5).map((row) => ({ label: String(row.label ?? ""), revenue: num(row.revenue), units: num(row.units) })),
-              pages: pages.filter((row) => row.kind !== "none").slice(0, 5).map((row) => ({ label: String(row.label ?? ""), revenue: num(row.revenue), orders: num(row.orders) })),
+              pages: pages
+                .filter((row) => row.kind !== "none")
+                .slice(0, 5)
+                .map((row) => ({ label: String(row.label ?? ""), revenue: num(row.revenue), orders: num(row.orders) })),
             });
           })
           .catch((reason) => {
@@ -230,6 +241,7 @@ export function AnalyticsDashboard({
       } else {
         setRankings(null);
       }
+
       try {
         const response = await fetch(`/api/admin/analytics?${query}`, { headers: { Accept: "application/json" } });
         const payload = await response.json().catch(() => ({}));
@@ -242,7 +254,13 @@ export function AnalyticsDashboard({
           return { count: num(item.count), percentage: num(item.percentage) };
         };
         const trends = (value: unknown): Trend[] =>
-          Array.isArray(value) ? value.map((row: Record<string, unknown>) => ({ date: String(row.date), revenue: num(row.revenue), orders: num(row.orders) })) : [];
+          Array.isArray(value)
+            ? value.map((row: Record<string, unknown>) => ({
+                date: String(row.date),
+                revenue: num(row.revenue),
+                orders: num(row.orders),
+              }))
+            : [];
         const before = source.previous && typeof source.previous === "object" ? source.previous : null;
         setData({
           total_revenue: num(source.total_revenue),
@@ -311,8 +329,6 @@ export function AnalyticsDashboard({
     [showInsights],
   );
 
-  // Open work is not tied to the period; it refreshes on its own every minute
-  // while the tab is visible, and with the refresh button.
   const loadAttention = useCallback(async () => {
     if (!showAttention) return;
     setAttentionError("");
@@ -320,7 +336,11 @@ export function AnalyticsDashboard({
       const response = await fetch("/api/admin/orders/attention", { headers: { Accept: "application/json" } });
       const body = await response.json().catch(() => ({}));
       if (!response.ok || !body.success) throw new Error(body.error || "Daftar tindakan gagal dimuat.");
-      setAttention({ items: Array.isArray(body.data?.items) ? body.data.items : [], capped: Boolean(body.data?.capped), at: Date.now() });
+      setAttention({
+        items: Array.isArray(body.data?.items) ? body.data.items : [],
+        capped: Boolean(body.data?.capped),
+        at: Date.now(),
+      });
     } catch (reason) {
       setAttentionError(reason instanceof Error ? reason.message : "Daftar tindakan gagal dimuat.");
     }
@@ -343,11 +363,13 @@ export function AnalyticsDashboard({
   if (loading && !data) return <LoadingState />;
   if (error && !data) {
     return (
-      <section className="rounded-xl border border-rose-200 bg-rose-50/50 p-8 text-center" role="alert">
-        <h2 className="text-base font-semibold text-rose-950">Dashboard tidak dapat dimuat</h2>
-        <p className="mt-1.5 text-xs text-rose-700">{error}</p>
-        <Button onClick={() => void loadAnalytics(dateSelection, compare, true)} size="lg" className="mt-4">Coba lagi</Button>
-      </section>
+      <DataState
+        variant="error"
+        title="Dashboard tidak dapat dimuat"
+        description={error}
+        actionLabel="Coba lagi"
+        onAction={() => void loadAnalytics(dateSelection, compare, true)}
+      />
     );
   }
   if (!data) return null;
@@ -364,15 +386,18 @@ export function AnalyticsDashboard({
       note: `COD ${compactRupiah(data.cod_revenue)} · Non-COD ${compactRupiah(data.prepaid_revenue)}`,
       title: `Nilai ${data.live_orders} order aktif. Sudah dibayar ${currency(data.collected_revenue)}; uang COD masuk setelah paket diterima.`,
       delta: <Delta current={data.total_revenue} previous={prev?.total_revenue} kind="percent" />,
-      tone: "text-emerald-700",
+      tone: "text-emerald-700 dark:text-emerald-400",
     },
     {
       label: "Orders",
       value: data.live_orders.toLocaleString("id-ID"),
-      note: data.total_orders === data.live_orders ? "Order aktif" : `${data.total_orders - data.live_orders} batal/gagal/retur`,
+      note:
+        data.total_orders === data.live_orders
+          ? "Order aktif"
+          : `${data.total_orders - data.live_orders} batal/gagal/retur`,
       title: `${data.total_orders} order masuk pada periode ini.`,
       delta: <Delta current={data.live_orders} previous={prev?.live_orders} kind="percent" />,
-      tone: "text-slate-950",
+      tone: "text-foreground",
     },
     {
       label: "AOV",
@@ -380,41 +405,59 @@ export function AnalyticsDashboard({
       note: "Average order value",
       title: "Revenue dibagi order aktif.",
       delta: <Delta current={data.average_order_value} previous={prev?.average_order_value} kind="percent" />,
-      tone: "text-slate-950",
+      tone: "text-foreground",
     },
     {
       label: "Lead conversion",
       value: data.lead_base > 0 ? percentage(data.lead_conversion_rate) : "–",
       note: `Dari ${data.lead_base} lead + order`,
       title: "Order dibagi (lead belum checkout + order) pada periode ini.",
-      delta: <Delta current={data.lead_conversion_rate} previous={prev && prev.lead_base > 0 && data.lead_base > 0 ? prev.lead_conversion_rate : undefined} kind="points" />,
-      tone: "text-slate-950",
+      delta: (
+        <Delta
+          current={data.lead_conversion_rate}
+          previous={prev && prev.lead_base > 0 && data.lead_base > 0 ? prev.lead_conversion_rate : undefined}
+          kind="points"
+        />
+      ),
+      tone: "text-foreground",
     },
     {
       label: "Online payment rate",
       value: data.online_orders > 0 ? percentage(data.conversion_rate) : "–",
       note: `Online lunas dari ${data.online_orders} non-COD`,
       title: "Order online (QRIS/VA/transfer) yang sudah dibayar. COD tidak dihitung.",
-      delta: <Delta current={data.conversion_rate} previous={prev && prev.online_orders > 0 && data.online_orders > 0 ? prev.conversion_rate : undefined} kind="points" />,
-      tone: "text-slate-950",
+      delta: (
+        <Delta
+          current={data.conversion_rate}
+          previous={prev && prev.online_orders > 0 && data.online_orders > 0 ? prev.conversion_rate : undefined}
+          kind="points"
+        />
+      ),
+      tone: "text-foreground",
     },
     {
       label: "RTS rate",
       value: data.rts_base > 0 ? percentage(data.rts_rate) : "–",
       note: data.rts_base > 0 ? `Dari ${data.rts_base} kiriman selesai` : "Belum ada kiriman selesai",
       title: "Retur dibagi kiriman yang sudah selesai (diterima + retur).",
-      delta: <Delta current={data.rts_rate} previous={prev && prev.rts_base > 0 && data.rts_base > 0 ? prev.rts_rate : undefined} kind="points" invert />,
-      tone: data.rts_rate > 10 ? "text-rose-700" : "text-slate-950",
+      delta: (
+        <Delta
+          current={data.rts_rate}
+          previous={prev && prev.rts_base > 0 && data.rts_base > 0 ? prev.rts_rate : undefined}
+          kind="points"
+          invert
+        />
+      ),
+      tone: data.rts_rate > 10 ? "text-rose-700 dark:text-rose-400" : "text-foreground",
     },
   ];
 
-  // The chart: bars for the period, a dashed line for the comparison, bucket
-  // against bucket. A single day reads hour by hour and cumulatively, so the
-  // question "ahead of last Friday so far?" has a one-glance answer; the
-  // current line stops at the present hour.
   const hourly = data.period.interval === "hour";
-  const currentHour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", hour12: false }).format(new Date()));
-  const isToday = data.period.end_date === new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+  const currentHour = Number(
+    new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", hour12: false }).format(new Date()),
+  );
+  const isToday =
+    data.period.end_date === new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
   let runCurrent = 0;
   let runPrevious = 0;
   const chartData = data.trends.map((point, index) => {
@@ -426,50 +469,106 @@ export function AnalyticsDashboard({
     return { date: point.date, revenue: future ? null : runCurrent, compare: before ? runPrevious : null };
   });
 
-  const payments = [
-    { name: "COD", ...data.payment_methods.cod, bar: "bg-blue-600", detail: "Bayar saat barang diterima" },
-    { name: "Transfer manual", ...data.payment_methods.manual_transfer, bar: "bg-emerald-600", detail: "Ke rekening seller" },
-    { name: "Virtual Account", ...data.payment_methods.virtual_account, bar: "bg-violet-600", detail: "AutoLaris" },
-    { name: "QRIS", ...data.payment_methods.qris, bar: "bg-slate-500", detail: "AutoLaris" },
+  const paymentItems = [
+    {
+      key: "cod",
+      label: "COD",
+      valueLabel: `${data.payment_methods.cod.count} · ${percentage(data.payment_methods.cod.percentage)}`,
+      percent: data.payment_methods.cod.percentage,
+      barClassName: "bg-chart-1",
+      tooltip: "Bayar saat barang diterima",
+    },
+    {
+      key: "manual_transfer",
+      label: "Transfer manual",
+      valueLabel: `${data.payment_methods.manual_transfer.count} · ${percentage(data.payment_methods.manual_transfer.percentage)}`,
+      percent: data.payment_methods.manual_transfer.percentage,
+      barClassName: "bg-chart-2",
+      tooltip: "Ke rekening seller",
+    },
+    {
+      key: "virtual_account",
+      label: "Virtual Account",
+      valueLabel: `${data.payment_methods.virtual_account.count} · ${percentage(data.payment_methods.virtual_account.percentage)}`,
+      percent: data.payment_methods.virtual_account.percentage,
+      barClassName: "bg-chart-3",
+      tooltip: "AutoLaris",
+    },
+    {
+      key: "qris",
+      label: "QRIS",
+      valueLabel: `${data.payment_methods.qris.count} · ${percentage(data.payment_methods.qris.percentage)}`,
+      percent: data.payment_methods.qris.percentage,
+      barClassName: "bg-chart-4",
+      tooltip: "AutoLaris",
+    },
   ];
 
   const funnel = data.funnel;
   const share = (value: number, base: number) => (base > 0 ? percentage((value / base) * 100) : "–");
-  const periodQuery = data.period.start_date && data.period.end_date ? `date_filter=custom&date_start=${data.period.start_date}&date_end=${data.period.end_date}` : "";
+  const periodQuery =
+    data.period.start_date && data.period.end_date
+      ? `date_filter=custom&date_start=${data.period.start_date}&date_end=${data.period.end_date}`
+      : "";
   const funnelSteps: Array<{ label: string; value: number; note: string; href?: string }> = [
     { label: "Leads", value: funnel.leads, note: "Belum checkout" },
-    { label: "Orders", value: funnel.orders, note: `${share(funnel.orders, funnel.leads + funnel.orders)} conversion`, href: `/admin/orders${periodQuery ? `?${periodQuery}` : ""}` },
+    {
+      label: "Orders",
+      value: funnel.orders,
+      note: `${share(funnel.orders, funnel.leads + funnel.orders)} conversion`,
+      href: `/admin/orders${periodQuery ? `?${periodQuery}` : ""}`,
+    },
     { label: "Shipped", value: funnel.handed_over, note: `${share(funnel.handed_over, funnel.orders)} dari orders` },
-    { label: "Delivered", value: funnel.delivered, note: funnel.delivered + funnel.returned > 0 ? `${share(funnel.returned, funnel.delivered + funnel.returned)} RTS` : "Belum ada" },
+    {
+      label: "Delivered",
+      value: funnel.delivered,
+      note: funnel.delivered + funnel.returned > 0 ? `${share(funnel.returned, funnel.delivered + funnel.returned)} RTS` : "Belum ada",
+    },
   ];
 
-  const toneClass: Record<AttentionItem["tone"], string> = { info: "text-blue-700", warn: "text-amber-700", bad: "text-rose-700" };
+  const toneClass: Record<AttentionItem["tone"], string> = {
+    info: "text-foreground",
+    warn: "text-amber-700 dark:text-amber-400",
+    bad: "text-rose-700 dark:text-rose-400",
+  };
   const openItems = attention?.items.filter((item) => item.count > 0) ?? [];
   const doneCount = (attention?.items.length ?? 0) - openItems.length;
   const minutesAgo = attention ? Math.floor((Date.now() - attention.at) / 60_000) : 0;
 
+  const chartSummary = `Total revenue ${currency(data.total_revenue)} dari ${data.live_orders} order aktif${
+    data.period.start_date && data.period.end_date
+      ? ` untuk periode ${dmy(data.period.start_date)} sampai ${dmy(data.period.end_date)}`
+      : ""
+  }.`;
+
   const attentionCard = showAttention && (
-    <Card aria-labelledby="attention-heading" className="min-w-0 border-slate-200 shadow-none">
-      <CardHeader className="flex-row items-center justify-between border-b border-slate-100 pb-3">
-        <CardTitle as="h3" id="attention-heading" className="text-sm font-semibold text-slate-950 md:text-base">Action needed</CardTitle>
+    <Card aria-labelledby="attention-heading" className="min-w-0 gap-0 py-0">
+      <CardHeader className="flex flex-row items-center justify-between border-b border-border px-4 py-3">
+        <CardTitle as="h3" id="attention-heading" className="text-sm font-semibold text-foreground md:text-base">
+          Action needed
+        </CardTitle>
         {attention && (
-          <span className="text-xs text-slate-400" title="Diperbarui otomatis tiap menit">
+          <span className="text-xs text-muted-foreground" title="Diperbarui otomatis tiap menit">
             {minutesAgo < 1 ? "baru saja" : `${minutesAgo} mnt lalu`}
           </span>
         )}
       </CardHeader>
       <CardContent className="p-2">
         {attentionError ? (
-          <div role="alert" className="flex flex-wrap items-center gap-2 p-2 text-xs text-rose-700">
+          <div role="alert" className="flex flex-wrap items-center gap-2 p-2 text-xs text-destructive">
             {attentionError}
-            <Button variant="outline" size="sm" onClick={() => void loadAttention()}>Coba lagi</Button>
+            <Button variant="outline" size="sm" onClick={() => void loadAttention()}>
+              Coba lagi
+            </Button>
           </div>
         ) : !attention ? (
           <div className="space-y-1 p-1" aria-busy="true" aria-label="Memuat daftar tindakan">
-            {Array.from({ length: 4 }).map((_, index) => <Skeleton key={index} className="h-9 rounded-md" />)}
+            {Array.from({ length: 4 }).map((_, index) => (
+              <Skeleton key={index} className="h-9 rounded-md" />
+            ))}
           </div>
         ) : openItems.length === 0 ? (
-          <p className="flex items-center gap-2 p-3 text-sm text-emerald-800">
+          <p className="flex items-center gap-2 p-3 text-sm text-emerald-700 dark:text-emerald-400">
             <CircleCheck className="size-4 shrink-0" aria-hidden="true" /> Semua beres.
           </p>
         ) : (
@@ -479,26 +578,30 @@ export function AnalyticsDashboard({
                 <a
                   href={item.href}
                   title={item.hint}
-                  className="group flex min-h-10 items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+                  className="group flex min-h-10 items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <span className="min-w-0 flex-1 truncate text-slate-800">{item.label}</span>
+                  <span className="min-w-0 flex-1 truncate text-foreground">{item.label}</span>
                   {(item.stale ?? 0) > 0 && (
-                    <span className="shrink-0 rounded-full bg-rose-50 px-1.5 py-0.5 text-xs font-medium tabular-nums text-rose-700" title="Menunggu lebih dari 24 jam">
+                    <span
+                      className="shrink-0 rounded-full bg-rose-500/15 px-1.5 py-0.5 text-xs font-medium tabular-nums text-rose-700 dark:text-rose-400"
+                      title="Menunggu lebih dari 24 jam"
+                    >
                       {item.stale} &gt;24j
                     </span>
                   )}
                   <span className={`w-10 shrink-0 text-right text-base font-semibold tabular-nums ${toneClass[item.tone]}`}>
-                    {item.count.toLocaleString("id-ID")}{attention.capped && CAPPED_KEYS.has(item.key) ? "+" : ""}
+                    {item.count.toLocaleString("id-ID")}
+                    {attention.capped && CAPPED_KEYS.has(item.key) ? "+" : ""}
                   </span>
-                  <ChevronRight className="size-4 shrink-0 text-slate-300 group-hover:text-slate-500" aria-hidden="true" />
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground/50 group-hover:text-foreground" aria-hidden="true" />
                 </a>
               </li>
             ))}
           </ul>
         )}
         {attention && openItems.length > 0 && doneCount > 0 && (
-          <p className="px-2 pb-1 pt-2 text-xs text-slate-400">
-            <CircleCheck className="mr-1 inline size-3.5 text-emerald-600" aria-hidden="true" />
+          <p className="px-2 pb-1 pt-2 text-xs text-muted-foreground">
+            <CircleCheck className="mr-1 inline size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
             {doneCount} antrean lain beres
           </p>
         )}
@@ -508,7 +611,6 @@ export function AnalyticsDashboard({
 
   return (
     <div className="space-y-4">
-      {/* One toolbar: the period, what it is compared with, refresh. */}
       <section className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center" aria-label="Date range dan pembanding">
         <AdminDateRangeFilter
           value={dateSelection}
@@ -519,7 +621,6 @@ export function AnalyticsDashboard({
           className="w-full sm:w-56"
         />
         <div className="flex gap-2">
-          {/* The same filter control as every other admin list (DESIGN-SYSTEM §7.1). */}
           <div className="min-w-0 flex-1 sm:w-60 sm:flex-none">
             <FilterSelect
               id="dashboard-compare"
@@ -528,7 +629,10 @@ export function AnalyticsDashboard({
               value={compare}
               onValueChange={setCompare}
               disabled={loading || refreshing}
-              options={(Object.keys(COMPARE_LABELS) as CompareChoice[]).map((value) => ({ value, label: COMPARE_LABELS[value] }))}
+              options={(Object.keys(COMPARE_LABELS) as CompareChoice[]).map((value) => ({
+                value,
+                label: COMPARE_LABELS[value],
+              }))}
             />
           </div>
           <Button
@@ -545,127 +649,147 @@ export function AnalyticsDashboard({
             <RefreshCw className={refreshing ? "animate-spin" : ""} aria-hidden="true" />
           </Button>
         </div>
-        {compareCaption && <p className="text-xs text-slate-500 sm:ml-1">{compareCaption}</p>}
+        {compareCaption && <p className="text-xs text-muted-foreground sm:ml-1">{compareCaption}</p>}
       </section>
 
       {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800" role="alert">
+        <div
+          className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs font-medium text-destructive"
+          role="alert"
+        >
           {error} Data terakhir yang berhasil dimuat tetap ditampilkan.
         </div>
       )}
 
-      <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 xl:grid-cols-6" aria-label="KPI">
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6" aria-label="KPI">
         {metrics.map((metric) => (
-          <Card key={metric.label} className="overflow-hidden border-slate-200 shadow-none" title={metric.title}>
-            <CardContent className="p-3.5 sm:p-4">
-              <p className="text-xs font-medium text-slate-500">{metric.label}</p>
-              {/* Never truncated: a cut money figure hides digits. On a phone the
-                  size steps down with the figure's length so even
-                  "Rp 1.234.567.890" fits a 360px half-width card. */}
-              <p className={`mt-1.5 whitespace-nowrap font-semibold tabular-nums tracking-tight sm:text-xl ${kpiValueSize(metric.value)} ${metric.tone}`}>{metric.value}</p>
-              <div className="mt-1 flex min-h-5 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                {metric.delta}
-                <span className="line-clamp-2 text-xs leading-4 text-slate-500">{metric.note}</span>
-              </div>
-            </CardContent>
-          </Card>
+          <KpiCard
+            key={metric.label}
+            label={metric.label}
+            value={metric.value}
+            delta={metric.delta}
+            note={metric.note}
+            tooltip={metric.title}
+            valueClassName={`${kpiValueSize(metric.value)} ${metric.tone}`}
+          />
         ))}
       </section>
 
-      {/* Row 2: the chart and the payment mix; open work sits below them
-          (Paduka, 2026-11-01), so the top of the page stays the numbers. */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]">
-        <Card aria-labelledby="trend-heading" className="min-w-0 border-slate-200 shadow-none">
-          <CardHeader className="flex-row flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 pb-3">
-            <CardTitle as="h3" id="trend-heading" className="text-sm font-semibold text-slate-950 md:text-base">
-              Revenue {hourly ? "(kumulatif per jam)" : "per hari"}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <ChartCard
+          id="trend-heading"
+          title={`Revenue ${hourly ? "(kumulatif per jam)" : "per hari"}`}
+          summary={chartSummary}
+          className="xl:col-span-8"
+          action={
+            prev ? (
+              <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2.5 rounded-xs bg-chart-1" aria-hidden="true" />
+                  Periode ini
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-4 border-t-2 border-dashed border-muted-foreground" aria-hidden="true" />
+                  {COMPARE_LABELS[prev.mode].replace(/^vs /, "")}
+                </span>
+              </div>
+            ) : undefined
+          }
+        >
+          {chartData.length === 0 ? (
+            <DataState
+              variant="empty"
+              title="Belum ada data periode ini"
+              description="Ubah rentang tanggal atau tunggu order masuk pada periode yang dipilih."
+              className="h-[240px]"
+            />
+          ) : (
+            <div className="h-[240px] w-full sm:h-[260px]">
+              <Suspense fallback={<Skeleton className="h-full w-full rounded-md" />}>
+                <DashboardRevenueChart
+                  data={chartData}
+                  hourly={hourly}
+                  compareLabel={prev ? COMPARE_LABELS[prev.mode].replace(/^vs /, "") : undefined}
+                  formatValue={compactRupiah}
+                />
+              </Suspense>
+            </div>
+          )}
+        </ChartCard>
+
+        <Card aria-labelledby="payment-mix-heading" className="min-w-0 gap-0 py-0 xl:col-span-4">
+          <CardHeader className="flex flex-row items-center justify-between border-b border-border px-4 py-3">
+            <CardTitle as="h3" id="payment-mix-heading" className="text-sm font-semibold text-foreground md:text-base">
+              Payment mix
             </CardTitle>
-            {prev && (
-              <CardDescription className="flex items-center gap-3 text-xs">
-                <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[var(--admin-accent)]" aria-hidden="true" />Periode ini</span>
-                <span className="inline-flex items-center gap-1.5"><span className="w-4 border-t-2 border-dashed border-slate-400" aria-hidden="true" />{COMPARE_LABELS[prev.mode].replace(/^vs /, "")}</span>
-              </CardDescription>
+            {data.payment_methods.total > 0 && (
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {data.payment_methods.total.toLocaleString("id-ID")} order
+              </span>
             )}
           </CardHeader>
-          <CardContent className="px-2 pb-3 pt-4 sm:px-4">
-            {chartData.length === 0 ? (
-              <div className="grid h-[240px] place-items-center rounded-xl bg-slate-50 text-center">
-                <div>
-                  <PackageCheck className="mx-auto size-6 text-slate-300" aria-hidden="true" />
-                  <p className="mt-2 text-sm font-medium text-slate-700">Belum ada data periode ini</p>
-                </div>
-              </div>
-            ) : (
-              <div className="h-[240px] w-full sm:h-[260px]">
-                <Suspense fallback={<Skeleton className="h-full w-full rounded-xl" />}>
-                  <DashboardRevenueChart
-                    data={chartData}
-                    hourly={hourly}
-                    compareLabel={prev ? COMPARE_LABELS[prev.mode].replace(/^vs /, "") : undefined}
-                    formatValue={compactRupiah}
-                  />
-                </Suspense>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-        <Card aria-labelledby="payment-mix-heading" className="min-w-0 border-slate-200 shadow-none">
-          <CardHeader className="border-b border-slate-100 pb-3">
-            <CardTitle as="h3" id="payment-mix-heading" className="text-sm font-semibold text-slate-950 md:text-base">Payment mix</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3.5 p-4">
+          <CardContent className="flex flex-1 flex-col justify-between gap-4 p-4">
             {data.payment_methods.total === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-5 text-center">
-                <CreditCard className="mx-auto size-5 text-slate-400" aria-hidden="true" />
-                <p className="mt-2 text-xs font-semibold text-slate-800">Belum ada order pada periode ini.</p>
-              </div>
+              <DataState
+                variant="empty"
+                title="Belum ada order pada periode ini"
+                className="py-8"
+              />
             ) : (
-              payments.map((item) => (
-                <div key={item.name} title={item.detail}>
-                  <div className="flex items-baseline justify-between gap-3 text-xs">
-                    <span className="truncate font-medium text-slate-800">{item.name}</span>
-                    <span className="shrink-0 font-semibold tabular-nums text-slate-950">{item.count} · {percentage(item.percentage)}</span>
-                  </div>
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                    <div className={`h-full rounded-full ${item.bar}`} style={{ width: `${Math.max(0, Math.min(100, item.percentage))}%` }} aria-hidden="true" />
-                  </div>
-                </div>
-              ))
+              <BarList items={paymentItems} />
             )}
-            {data.payment_methods.unknown_count > 0 && (
-              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status">
-                {data.payment_methods.unknown_count} order memakai metode legacy yang belum dipetakan.
-              </p>
-            )}
-            {showPaymentsLink && (
-              <a href="/admin/payments" className={buttonVariants({ variant: "outline", size: "sm", className: "w-full" })}>Kelola payment</a>
-            )}
+            <div className="space-y-3">
+              {data.payment_methods.unknown_count > 0 && (
+                <p
+                  className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+                  role="status"
+                >
+                  {data.payment_methods.unknown_count} order memakai metode legacy yang belum dipetakan.
+                </p>
+              )}
+              {showPaymentsLink && (
+                <a
+                  href="/admin/payments"
+                  className={buttonVariants({ variant: "outline", size: "sm", className: "w-full" })}
+                >
+                  Kelola payment
+                </a>
+              )}
+            </div>
           </CardContent>
         </Card>
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
         {attentionCard}
-        <Card aria-labelledby="funnel-heading" className="min-w-0 border-slate-200 shadow-none">
-          <CardHeader className="border-b border-slate-100 pb-3">
-            <CardTitle as="h3" id="funnel-heading" className="text-sm font-semibold text-slate-950 md:text-base">Sales funnel</CardTitle>
+        <Card aria-labelledby="funnel-heading" className="min-w-0 gap-0 py-0">
+          <CardHeader className="border-b border-border px-4 py-3">
+            <CardTitle as="h3" id="funnel-heading" className="text-sm font-semibold text-foreground md:text-base">
+              Sales funnel
+            </CardTitle>
           </CardHeader>
           <CardContent className="p-3">
-            {/* Only "Orders" links: the order list is the one list that takes this period. */}
-            <ol className="grid grid-cols-2 gap-2">
+            <ol className="grid grid-cols-2 gap-2.5">
               {funnelSteps.map((step) => {
                 const body = (
                   <>
-                    <span className="text-xs font-medium text-slate-500">{step.label}</span>
-                    <span className="mt-0.5 text-lg font-semibold tabular-nums text-slate-950">{step.value.toLocaleString("id-ID")}</span>
-                    <span className="text-xs text-slate-500">{step.note}</span>
+                    <span className="text-xs font-medium text-muted-foreground">{step.label}</span>
+                    <span className="mt-0.5 text-lg font-semibold tabular-nums text-foreground">
+                      {step.value.toLocaleString("id-ID")}
+                    </span>
+                    <span className="text-xs text-muted-foreground">{step.note}</span>
                   </>
                 );
-                const frame = "flex h-full flex-col rounded-lg border border-slate-200 px-3 py-2";
+                const frame = "flex h-full flex-col rounded-md border border-border bg-muted/20 px-3 py-2.5";
                 return (
                   <li key={step.label}>
                     {step.href ? (
-                      <a href={step.href} className={`${frame} transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300`}>{body}</a>
+                      <a
+                        href={step.href}
+                        className={`${frame} transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+                      >
+                        {body}
+                      </a>
                     ) : (
                       <div className={frame}>{body}</div>
                     )}
@@ -676,32 +800,55 @@ export function AnalyticsDashboard({
           </CardContent>
         </Card>
 
-
         {showInsights && rankings && (
-          <Card aria-labelledby="top-heading" className="min-w-0 border-slate-200 shadow-none">
-            <CardHeader className="border-b border-slate-100 pb-3">
-              <CardTitle as="h3" id="top-heading" className="text-sm font-semibold text-slate-950 md:text-base">Top products & landing pages</CardTitle>
+          <Card aria-labelledby="top-heading" className="min-w-0 gap-0 py-0">
+            <CardHeader className="border-b border-border px-4 py-3">
+              <CardTitle as="h3" id="top-heading" className="text-sm font-semibold text-foreground md:text-base">
+                Top products &amp; landing pages
+              </CardTitle>
             </CardHeader>
             <CardContent className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-2 xl:grid-cols-1">
               {[
-                { title: "Products", rows: rankings.products, href: "/admin/analytics/products", unit: (row: RankingRow) => `${row.units ?? 0} unit` },
-                { title: "Landing pages", rows: rankings.pages, href: "/admin/analytics/landing", unit: (row: RankingRow) => `${row.orders ?? 0} order` },
+                {
+                  title: "Products",
+                  rows: rankings.products,
+                  href: "/admin/analytics/products",
+                  unit: (row: RankingRow) => `${row.units ?? 0} unit`,
+                },
+                {
+                  title: "Landing pages",
+                  rows: rankings.pages,
+                  href: "/admin/analytics/landing",
+                  unit: (row: RankingRow) => `${row.orders ?? 0} order`,
+                },
               ].map((list) => (
                 <div key={list.title} className="min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-slate-500">{list.title}</p>
-                    <a href={list.href} className="text-xs font-medium text-slate-600 underline-offset-4 hover:text-slate-900 hover:underline">Semua</a>
+                    <p className="text-xs font-semibold text-muted-foreground">{list.title}</p>
+                    <a
+                      href={list.href}
+                      className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                    >
+                      Semua
+                    </a>
                   </div>
                   {list.rows.length === 0 ? (
-                    <p className="mt-1.5 text-xs text-slate-400">Belum ada data.</p>
+                    <p className="mt-1.5 text-xs text-muted-foreground">Belum ada data.</p>
                   ) : (
-                    <ol className="mt-1.5 space-y-1">
+                    <ol className="mt-1.5 space-y-1.5">
                       {list.rows.map((row, index) => (
-                        <li key={`${row.label}-${index}`} className="flex items-baseline justify-between gap-3 text-sm" title={`${row.label} · ${list.unit(row)}`}>
-                          <span className="min-w-0 truncate text-slate-800">
-                            <span className="mr-1.5 tabular-nums text-slate-400">{index + 1}</span>{row.label}
+                        <li
+                          key={`${row.label}-${index}`}
+                          className="flex items-baseline justify-between gap-3 text-sm"
+                          title={`${row.label} · ${list.unit(row)}`}
+                        >
+                          <span className="min-w-0 truncate text-foreground">
+                            <span className="mr-1.5 tabular-nums text-muted-foreground">{index + 1}</span>
+                            {row.label}
                           </span>
-                          <span className="shrink-0 font-semibold tabular-nums text-slate-950">{compactRupiah(row.revenue)}</span>
+                          <span className="shrink-0 font-semibold tabular-nums text-foreground">
+                            {compactRupiah(row.revenue)}
+                          </span>
                         </li>
                       ))}
                     </ol>

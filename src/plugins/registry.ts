@@ -12,9 +12,21 @@
  * product: D1, the shared admin shell, Indonesian UI copy, tests beside the code.
  */
 import { getRuntimeEnv, type getEnvValue } from "../lib/env.ts";
+import { csaiWebhooksPlugin } from "./csai-webhooks/index.ts";
 import { kelolaPlugin } from "./kelola/index.ts";
 
 type Env = Parameters<typeof getEnvValue>[1];
+
+export type PluginOrderEvent =
+  | { type: "payment.received"; orderId: number }
+  | { type: "shipment.status_updated"; orderId: number; shippingStatus?: string; cnoteNo?: string | null }
+  | { type: "order.cancelled"; orderId: number }
+  | {
+      type: "order.cs_closing_changed";
+      orderId: number;
+      changedBy: "operator" | "integration";
+      previousStatus?: string | null;
+    };
 
 export type PluginContext = {
   database: D1Database;
@@ -39,11 +51,13 @@ export type Plugin = {
   uninstall: readonly string[];
   /** After checkout stores an order. Runs outside the buyer's response. */
   onOrderCreated?(context: PluginContext, orderId: number): Promise<unknown>;
+  /** After payment, shipment, cancellation, or CS closing changes. Runs outside caller response. */
+  onOrderEvent?(context: PluginContext, event: PluginOrderEvent): Promise<unknown>;
   /** Inside the hourly cron. Returns a count for the cron summary. */
   onCron?(context: PluginContext, now: Date): Promise<number>;
 };
 
-export const PLUGINS: readonly Plugin[] = [kelolaPlugin];
+export const PLUGINS: readonly Plugin[] = [kelolaPlugin, csaiWebhooksPlugin];
 
 export function findPlugin(id: string) {
   return PLUGINS.find((plugin) => plugin.id === id) ?? null;
@@ -179,6 +193,63 @@ export function scheduleOrderCreated(database: D1Database, orderId: number, loca
   })().catch((error) => console.error("plugin-order-hook-failed", { orderId, error }));
   if (locals?.cfContext) locals.cfContext.waitUntil(task);
   else void task;
+}
+
+/** Synchronous dispatch helper for cron and deterministic tests. */
+export async function dispatchOrderEvent(
+  database: D1Database,
+  event: PluginOrderEvent,
+  env?: Env,
+) {
+  for (const { plugin, context } of await activePlugins(database, env)) {
+    if (!plugin.onOrderEvent) continue;
+    await plugin.onOrderEvent(context, event).catch((error) =>
+      console.error("plugin-order-event-failed", {
+        plugin: plugin.id,
+        eventType: event.type,
+        orderId: event.orderId,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
+  }
+}
+
+/** Batched mutation leg: loads active plugins ONCE and dispatches sequentially in one waitUntil task. */
+export function scheduleOrderEvents(
+  database: D1Database,
+  events: readonly PluginOrderEvent[],
+  locals?: App.Locals,
+) {
+  if (!events.length) return;
+  const task = (async () => {
+    const active = (await activePlugins(database, getRuntimeEnv(locals))).filter(
+      ({ plugin }) => Boolean(plugin.onOrderEvent),
+    );
+    if (!active.length) return;
+    for (const event of events) {
+      for (const { plugin, context } of active) {
+        await plugin.onOrderEvent!(context, event).catch((error) =>
+          console.error("plugin-order-event-failed", {
+            plugin: plugin.id,
+            eventType: event.type,
+            orderId: event.orderId,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      }
+    }
+  })().catch((error) => console.error("plugin-order-events-failed", { count: events.length, error }));
+  if (locals?.cfContext) locals.cfContext.waitUntil(task);
+  else void task;
+}
+
+/** Mutation leg: every active plugin's order lifecycle event hook, without delaying caller. */
+export function scheduleOrderEvent(
+  database: D1Database,
+  event: PluginOrderEvent,
+  locals?: App.Locals,
+) {
+  scheduleOrderEvents(database, [event], locals);
 }
 
 /** Cron leg: every active plugin's hourly work, one failure isolated from the rest. */

@@ -9,7 +9,7 @@ export const INSIGHTS_REPORTS = {
   locations: { label: 'Lokasi', path: '/admin/analytics/locations', description: 'Telusuri pesanan dan retur dari provinsi, kota, hingga kecamatan.' },
   times: { label: 'Waktu beli', path: '/admin/analytics/times', description: 'Lihat kapan pesanan dibuat dalam waktu Asia/Jakarta.' },
   utm: { label: 'UTM', path: '/admin/analytics/utm', description: 'Bandingkan kampanye dari tag UTM link iklan, lalu rinci per konten.' },
-  cs: { label: 'Performa CS', path: '/admin/analytics/cs', description: 'Pantau total order, Belum FU, Closing rate, omset, dan kuota harian WIB per CS.' },
+  cs: { label: 'Performa CS', path: '/admin/analytics/cs', description: 'Analitik CS lengkap ala AdsForm: kecepatan respon (FRT), kepatuhan target SLA, antrean lewat SLA, closing rate, omset, dan kuota WIB.' },
 } as const;
 /** The UTM report's row for orders that carry no source, medium or campaign tag (REQ-261). */
 export const UTM_NONE_LABEL = '(tanpa UTM)';
@@ -55,6 +55,19 @@ export function insightsOrderLink(slug: string | null, query: string) {
   url.searchParams.set('source_slug', slug ?? SOURCE_SLUG_NONE_FILTER);
   // The report's default period is implicit in its URL; the order list's is
   // "Semua waktu", so the link names it (audit 2026-10-31 M4).
+  if (!url.searchParams.has('date_filter')) url.searchParams.set('date_filter', 'this_month');
+  return url.pathname + url.search;
+}
+
+export function insightsCsOrderLink(
+  whatsappId: number | null,
+  query: string,
+  extra?: { follow_up?: 'unfollowed' | 'followed'; cs_closing?: 'open' | 'closed' | 'lost' },
+) {
+  const url = new URL(insightsPeriodLink('/admin/orders', query), 'https://local.test');
+  url.searchParams.set('assigned_whatsapp_id', whatsappId === null ? 'unassigned' : String(whatsappId));
+  if (extra?.follow_up) url.searchParams.set('follow_up', extra.follow_up);
+  if (extra?.cs_closing) url.searchParams.set('cs_closing', extra.cs_closing);
   if (!url.searchParams.has('date_filter')) url.searchParams.set('date_filter', 'this_month');
   return url.pathname + url.search;
 }

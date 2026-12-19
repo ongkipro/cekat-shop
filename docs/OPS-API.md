@@ -41,8 +41,8 @@ STOREFRONT_INTEGRATION.md, so a rule changed here is changed there too
 | Scope | Grants | Status |
 | --- | --- | --- |
 | `ops:orders:read` | Order list, order detail, this contract | Live |
-| `ops:orders:read_pii` | Adds buyer name, phone, email, street address, postal code, ad click-id values, VA number and who switched a payment | Live |
-| `ops:orders:write` | Order actions | Reserved (v2, REQ-257) |
+| `ops:orders:read_pii` | Adds buyer name, phone, email, street address, postal code, `cs.assigned_whatsapp_phone`, ad click-id values, VA number and who switched a payment | Live |
+| `ops:orders:write` | Idempotent orthogonal CS closing state writes (`PATCH /orders/{number}/cs-closing`, REQ-297) | Live |
 | `ops:shipping:write` | Shipping actions | Reserved (v2) |
 | `ops:reports:read` | Reports | Reserved (REQ-258) |
 | `ops:catalog:read` | Catalogue and landing page read | Reserved (A-441) |
@@ -62,6 +62,7 @@ STOREFRONT_INTEGRATION.md, so a rule changed here is changed there too
 | --- | --- | --- |
 | `GET` | `/orders` | `ops:orders:read` |
 | `GET` | `/orders/{number}` | `ops:orders:read` |
+| `PATCH` | `/orders/{number}/cs-closing` | `ops:orders:write` |
 | `GET` | `/openapi.json` | `ops:orders:read` |
 
 ### Listing orders
@@ -77,16 +78,34 @@ Two modes, chosen by `updated_since`:
 Pages hold up to 100 orders (default 50). `next_cursor` is opaque, bound to
 the mode it was issued in, and `null` on the last page. Filters: `kind`
 (`order`, `lead` = abandoned checkout, `all`), `status`, `payment_method`,
-`payment_status`, `date_filter` (+ `date_start`/`date_end` for `custom`, the
+`payment_status`, `cs_closing_status` (`open`, `closed`, `lost`, `void`),
+`date_filter` (+ `date_start`/`date_end` for `custom`, the
 admin's Jakarta-day rule), `source_slug`, `utm_campaign`.
 
 ### Order fields
 
 Amounts are whole rupiah. `void: true` marks an order released from the books.
-Attribution carries `source_slug`, the resolved `traffic_source` and the five
-UTM tags as captured; it never carries click-id values without
+The `cs` block carries derived `closing_status` (`open | closed | lost | void`),
+`raw_closing_status`, `closed_at`, `assigned_cs_name`, and `assignment_overflow`,
+adding `assigned_whatsapp_phone` only when the key holds `ops:orders:read_pii`.
+Attribution carries `source_slug`, `source_host`, the resolved `traffic_source`
+and the five UTM tags as captured; it never carries click-id values without
 `ops:orders:read_pii`. The detail adds `items` (with the weight recorded at
 order time) and the latest payment instruction.
+
+### Updating CS closing state (`PATCH /orders/{number}/cs-closing`)
+
+Requires `ops:orders:write` and header `Idempotency-Key` (1–128 printable ASCII
+chars, retained 48h per `(api_key_id, operation, idempotency_key)`). Body takes
+`cs_closing_status` (`open | closed | lost`) and optional
+`expected_previous_status` (`open | closed | lost | void`). Replays with the
+same key and body return cached `200` (`X-Idempotency-Replayed: true`) without
+writing twice; reusing a key with a different payload returns `409
+IDEMPOTENCY_KEY_CONFLICT`. Void, cancelled, returned, or abandoned orders
+return `409 ORDER_VOID`; stale `expected_previous_status` returns `409
+STATUS_CONFLICT`. Only `cs_closing_status`, `cs_closed_at`, and `updated_at`
+change (never payment, shipping, dispatch, or Meta CAPI). Outbound webhook
+events carry `changed_by: "integration"`.
 
 ## 4. Errors
 
@@ -96,10 +115,11 @@ order time) and the latest payment instruction.
 
 | Status | Meaning |
 | --- | --- |
-| 400 | Invalid filter, limit or cursor |
+| 400 | Invalid filter, limit, cursor, missing/invalid `Idempotency-Key`, or invalid `PATCH` JSON body |
 | 401 | Key missing, invalid or revoked |
 | 403 | Key lacks the operation's scope (`API_SCOPE_FORBIDDEN`) |
 | 404 | No order has this number |
+| 409 | Idempotency key payload conflict (`IDEMPOTENCY_KEY_CONFLICT`), void/cancelled order (`ORDER_VOID`), or stale `expected_previous_status` (`STATUS_CONFLICT`) |
 | 422 | Invalid custom date range |
 | 429 | Rate limit or daily quota exhausted |
 | 503 | Key store or usage policy unavailable |

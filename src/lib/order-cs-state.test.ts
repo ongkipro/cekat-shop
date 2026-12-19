@@ -144,7 +144,8 @@ test("REQ-282 & ADR-039: effective CS closing derives paid/shipped as closed, vo
     { id: 5, eff: "void" },
   ]);
 
-  // ADR-039 structural invariant: only orders/[id].ts writes cs_closing_status.
+  // ADR-039 + REQ-297 structural invariant: only admin orders/[id].ts and
+  // ops-cs-closing.ts write cs_closing_status (never lifecycle/dispatch/payment).
   const walk = (dir: string): string[] =>
     readdirSync(dir).flatMap((entry) => {
       const full = join(dir, entry);
@@ -152,6 +153,10 @@ test("REQ-282 & ADR-039: effective CS closing derives paid/shipped as closed, vo
     });
   const writers = walk("src")
     .filter((file) => (file.endsWith(".ts") || file.endsWith(".tsx")) && !file.endsWith(".test.ts"))
-    .filter((file) => /SET[\s\S]{0,120}\bcs_closing_status\s*=/.test(readFileSync(file, "utf8")));
-  assert.deepEqual(writers, ["src/pages/api/admin/orders/[id].ts"]);
+    .filter((file) => /SET[\s\S]{0,120}\bcs_closing_status\s*=/.test(readFileSync(file, "utf8")))
+    .sort();
+  assert.deepEqual(writers, [
+    "src/lib/ops-cs-closing.ts",
+    "src/pages/api/admin/orders/[id].ts",
+  ]);
 });

@@ -56,6 +56,12 @@ export const opsOpenApiDocument = {
           { name: "payment_method", in: "query", schema: filterValue },
           { name: "payment_status", in: "query", schema: filterValue },
           {
+            name: "cs_closing_status",
+            in: "query",
+            description: "Derived CS closing state (`open`, `closed`, `lost`, or `void`).",
+            schema: { type: "string", enum: ["open", "closed", "lost", "void"] },
+          },
+          {
             name: "date_filter",
             in: "query",
             description: "Period by the Jakarta day of creation, the admin's own rule.",
@@ -105,6 +111,39 @@ export const opsOpenApiDocument = {
           "200": { description: "The order", content: json(ref("OrderDetailEnvelope")) },
           "404": errorResponse("No order has this number"),
           "500": errorResponse("The order could not be loaded"),
+          ...authenticatedErrors,
+        },
+      },
+    },
+    "/orders/{number}/cs-closing": {
+      patch: {
+        operationId: "updateOrderCsClosing",
+        tags: ["Orders"],
+        summary: "Update an order's orthogonal CS closing state idempotently",
+        description:
+          "Updates only `cs_closing_status`, `cs_closed_at`, and `updated_at` (never payment, shipping, dispatch, or Meta CAPI). Requires `Idempotency-Key` (1–128 printable ASCII chars, retained 48h per key+operation). Emits `order.cs_closing_changed` with `changed_by: 'integration'`.",
+        "x-required-scope": "ops:orders:write",
+        "x-api-operation": "orderCsClosing",
+        parameters: [
+          { name: "number", in: "path", required: true, description: "Order number, case-insensitive.", schema: { type: "string" } },
+          {
+            name: "Idempotency-Key",
+            in: "header",
+            required: true,
+            description: "1–128 printable ASCII characters uniquely identifying this write.",
+            schema: { type: "string", minLength: 1, maxLength: 128 },
+          },
+        ],
+        requestBody: {
+          required: true,
+          content: json(ref("CsClosingPatchRequest")),
+        },
+        responses: {
+          "200": { description: "Updated order payload", content: json(ref("OrderEnvelope")) },
+          "400": errorResponse("Missing/invalid Idempotency-Key or invalid request body"),
+          "404": errorResponse("No order has this number"),
+          "409": errorResponse("Idempotency key payload conflict, void/cancelled order, or expected_previous_status mismatch"),
+          "500": errorResponse("CS closing status could not be updated"),
           ...authenticatedErrors,
         },
       },
@@ -160,18 +199,31 @@ export const opsOpenApiDocument = {
           next_cursor: nullableString,
         },
       },
+      OrderEnvelope: {
+        type: "object",
+        required: ["success", "data"],
+        properties: { success: { const: true }, data: ref("Order") },
+      },
       OrderDetailEnvelope: {
         type: "object",
         required: ["success", "data"],
         properties: { success: { const: true }, data: ref("OrderDetail") },
       },
+      CsClosingPatchRequest: {
+        type: "object",
+        required: ["cs_closing_status"],
+        properties: {
+          cs_closing_status: { type: "string", enum: ["open", "closed", "lost"] },
+          expected_previous_status: { type: ["string", "null"], enum: ["open", "closed", "lost", "void", null] },
+        },
+      },
       Order: {
         type: "object",
         description:
-          "`customer`, `attribution.click_ids`, `payment.switched_by` and `payment.instruction.virtual_account` are present only for a key holding `ops:orders:read_pii`.",
+          "`customer`, `cs.assigned_whatsapp_phone`, `attribution.click_ids`, `payment.switched_by` and `payment.instruction.virtual_account` are present only for a key holding `ops:orders:read_pii`.",
         required: [
           "id", "number", "kind", "created_at", "updated_at", "confirmed_at", "void",
-          "status", "payment", "amounts", "shipping", "destination", "attribution",
+          "status", "cs", "payment", "amounts", "shipping", "destination", "attribution",
         ],
         properties: {
           id: { type: "integer" },
@@ -184,6 +236,24 @@ export const opsOpenApiDocument = {
           status: {
             type: "object",
             properties: { shipping: { type: "string" }, payment: nullableString },
+          },
+          cs: {
+            type: "object",
+            required: [
+              "closing_status",
+              "raw_closing_status",
+              "closed_at",
+              "assigned_cs_name",
+              "assignment_overflow",
+            ],
+            properties: {
+              closing_status: { type: "string", enum: ["open", "closed", "lost", "void"] },
+              raw_closing_status: nullableString,
+              closed_at: nullableString,
+              assigned_cs_name: nullableString,
+              assignment_overflow: { type: "boolean" },
+              assigned_whatsapp_phone: nullableString,
+            },
           },
           payment: {
             type: "object",
@@ -227,6 +297,7 @@ export const opsOpenApiDocument = {
             type: "object",
             properties: {
               source_slug: nullableString,
+              source_host: nullableString,
               traffic_source: { type: "string", enum: ["meta", "google", "organic", "custom"] },
               utm: {
                 type: "object",

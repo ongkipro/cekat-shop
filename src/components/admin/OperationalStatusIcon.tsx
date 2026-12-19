@@ -44,9 +44,9 @@ export function rememberStatusIcon(icon: StatusIconState) {
 }
 
 const TONE: Record<StatusIconState["tone"], { icon: typeof Activity; className: string }> = {
-  problem: { icon: TriangleAlert, className: "text-rose-600 hover:text-rose-700" },
-  setup: { icon: ListTodo, className: "text-amber-600 hover:text-amber-700" },
-  healthy: { icon: CircleCheck, className: "text-emerald-600 hover:text-emerald-700" },
+  problem: { icon: TriangleAlert, className: "text-rose-600 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300" },
+  setup: { icon: ListTodo, className: "text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300" },
+  healthy: { icon: CircleCheck, className: "text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300" },
   unknown: { icon: Activity, className: "" },
 };
 
@@ -105,7 +105,7 @@ export function OperationalStatusIcon({ active = false }: { active?: boolean }) 
       title={label}
       aria-current={active ? "page" : undefined}
       data-status-tone={icon?.tone ?? "loading"}
-      className={`${TOPBAR_ICON_BUTTON} ${tone.className} ${active ? "bg-slate-100" : ""}`}
+      className={`${TOPBAR_ICON_BUTTON} ${tone.className} ${active ? "bg-accent text-foreground" : ""}`}
     >
       <Icon className="size-[18px]" aria-hidden="true" />
       {badge && (

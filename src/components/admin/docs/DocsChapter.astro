@@ -39,6 +39,7 @@ const HEADLESS_DESCRIPTIONS: Record<HeadlessOperation, string> = {
 const OPS_DESCRIPTIONS: Record<OpsOperation, string> = {
   ordersList: 'Daftar order dan lead: browse terbaru, atau sinkronisasi sejak waktu tertentu.',
   orderDetail: 'Detail satu order berdasarkan nomornya, termasuk item dan instruksi bayar terakhir.',
+  orderCsClosing: 'Memperbarui status closing CS secara idempoten (butuh header Idempotency-Key).',
   openApiRead: 'Kontrak OpenAPI 3.1 Operations API.',
 };
 const SCOPE_DESCRIPTIONS: Record<ApiKeyScope, string> = {
@@ -49,8 +50,8 @@ const SCOPE_DESCRIPTIONS: Record<ApiKeyScope, string> = {
   'orders:read': 'Membaca status satu pesanan dengan token publiknya.',
   'tracking:write': 'Mengirim event iklan ke Meta CAPI.',
   'ops:orders:read': 'Membaca semua order toko, tanpa data pribadi pembeli.',
-  'ops:orders:read_pii': 'Menambahkan nama, telepon, email, alamat, kode pos, click id iklan, dan nomor VA ke respons order.',
-  'ops:orders:write': 'Aksi order.',
+  'ops:orders:read_pii': 'Menambahkan nama, telepon, email, alamat, kode pos, nomor WA CS, click id iklan, dan nomor VA ke respons order.',
+  'ops:orders:write': 'Memperbarui status closing CS secara idempoten lewat Operations API.',
   'ops:shipping:write': 'Aksi pengiriman dan pickup.',
   'ops:reports:read': 'Laporan.',
   'ops:catalog:read': 'Membaca katalog dan landing page lewat Operations API.',

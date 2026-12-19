@@ -12,6 +12,7 @@ import { abandonedListFilter } from "../../../lib/order-list-filter.ts";
 import { selectQuotedRate } from "../../../lib/courier-rules.ts";
 import { getRuntimeEnv } from "../../../lib/env.ts";
 import { scheduleCodPurchase } from "../../../lib/paid-order-purchase.ts";
+import { scheduleOrderCreated } from "../../../plugins/registry.ts";
 import {
   sourceFacetStatement,
   sourceFilterOptions,
@@ -404,6 +405,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
     // audit F-5): report it, with the identity stored when the lead was
     // captured. `event_time` is now, the moment the buyer agreed.
     scheduleCodPurchase(database, locals, converted.id, "cod");
+    scheduleOrderCreated(database, converted.id, locals);
     return jsonOk({
       message: `${converted.orderNumber} masuk ke order baru dan siap ditinjau sebelum push ke Mengantar.`,
       data: {

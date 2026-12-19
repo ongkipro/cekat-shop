@@ -36,6 +36,12 @@ test("scoped roles see their complete workspace without privileged settings", ()
       ?.children?.some((child) => child.href === "/admin/landing-pages"),
     true,
   );
+  assert.equal(
+    advertiserItems
+      .find((item) => item.id === "analytics")
+      ?.children?.some((child) => child.href === "/admin/analytics/cs"),
+    false,
+  );
 
   const adminSettings = getVisibleNavGroups("admin")
     .flatMap((group) => group.items)

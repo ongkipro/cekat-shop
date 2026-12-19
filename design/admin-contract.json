@@ -1,0 +1,17 @@
+{
+  "name": "adsbookcms-admin-volum",
+  "reference": "ongkipro/volum-admin@eb5c736",
+  "palette": "neutral-ink-oklch",
+  "themes": ["light", "dark", "system"],
+  "rootPx": 16,
+  "textFloorPx": 12,
+  "headerHeightPx": 56,
+  "sidebarWidthPx": 256,
+  "sidebarIconWidthPx": 48,
+  "maxContentWidthPx": 1560,
+  "allowedRadiiPx": [4, 6, 8, 10],
+  "shadowMaxBlurPx": 3,
+  "allowGradients": false,
+  "allowIconTiles": false,
+  "fontWeights": [400, 500, 600]
+}

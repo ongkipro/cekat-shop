@@ -78,11 +78,11 @@ function CommandInput({
 }: React.ComponentProps<typeof CommandPrimitive.Input>) {
  return (
   <div className="flex items-center px-3" data-slot="command-input-wrapper">
-   <SearchIcon className="mr-2 h-4 w-4 shrink-0 opacity-50 text-slate-500" />
+   <SearchIcon className="mr-2 h-4 w-4 shrink-0 opacity-50 text-muted-foreground" />
    <CommandPrimitive.Input
     data-slot="command-input"
     className={cn(
-     "flex h-12 w-full rounded-md bg-transparent py-3 text-base md:text-sm outline-none placeholder:text-slate-500 disabled:cursor-not-allowed disabled:opacity-50 border-0 focus:ring-0 focus-visible:ring-0 focus:outline-none shadow-none",
+     "flex h-12 w-full rounded-md bg-transparent py-3 text-base md:text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 border-0 focus:ring-0 focus-visible:ring-0 focus:outline-none shadow-none",
      className
     )}
     {...props}

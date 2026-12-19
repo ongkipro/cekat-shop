@@ -38,11 +38,11 @@ const links = [
       <CardContent className="px-0">
         <p id="settingsLoading" class="px-4 py-3 text-sm text-muted-foreground" role="status" aria-busy="true">Memuat status integrasi…</p>
         <p id="settingsError" class="hidden px-4 py-3 text-sm text-destructive" role="alert"></p>
-        <div id="credentialCards" class="hidden divide-y">
+        <div id="credentialCards" class="hidden divide-y divide-border">
           <div class="flex flex-wrap items-start gap-3 px-4 py-4 sm:flex-nowrap sm:items-center">
-            <span class="grid size-9 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground" aria-hidden="true"><Truck className="size-4" /></span>
-            <div class="min-w-0 flex-1 basis-[calc(100%-3rem)] space-y-0.5 sm:basis-auto">
-              <p class="flex items-center gap-2 font-medium text-foreground">Mengantar <span id="mengantarBadge" class="rounded-md border px-1.5 py-0.5 text-xs font-medium">Memuat</span></p>
+            <Truck className="mt-0.5 size-4 shrink-0 text-muted-foreground sm:mt-0" aria-hidden="true" />
+            <div class="min-w-0 flex-1 basis-[calc(100%-2rem)] space-y-0.5 sm:basis-auto">
+              <p class="flex items-center gap-2 font-medium text-foreground">Mengantar <span id="mengantarBadge" class="rounded-md border border-border px-1.5 py-0.5 text-xs font-medium">Memuat</span></p>
               <p class="text-sm text-muted-foreground">Ongkir, COD, resi, pickup, dan tracking.</p>
               <p class="font-mono text-xs text-muted-foreground">Key <span id="mengantarKey">••••</span> · <span id="mengantarUrl"></span></p>
               <p id="mengantarStatus" class="text-xs empty:hidden" role="status" aria-live="polite"></p>
@@ -50,9 +50,9 @@ const links = [
             <button id="testMengantar" type="button" class:list={[outline, "w-full sm:w-auto"]}>Tes koneksi</button>
           </div>
           <div class="flex flex-wrap items-start gap-3 px-4 py-4 sm:flex-nowrap sm:items-center">
-            <span class="grid size-9 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground" aria-hidden="true"><CreditCard className="size-4" /></span>
-            <div class="min-w-0 flex-1 basis-[calc(100%-3rem)] space-y-0.5 sm:basis-auto">
-              <p class="flex items-center gap-2 font-medium text-foreground">AutoLaris <span id="autolarisBadge" class="rounded-md border px-1.5 py-0.5 text-xs font-medium">Memuat</span></p>
+            <CreditCard className="mt-0.5 size-4 shrink-0 text-muted-foreground sm:mt-0" aria-hidden="true" />
+            <div class="min-w-0 flex-1 basis-[calc(100%-2rem)] space-y-0.5 sm:basis-auto">
+              <p class="flex items-center gap-2 font-medium text-foreground">AutoLaris <span id="autolarisBadge" class="rounded-md border border-border px-1.5 py-0.5 text-xs font-medium">Memuat</span></p>
               <p class="text-sm text-muted-foreground">QRIS dan Virtual Account, dicek otomatis setiap jam.</p>
               <p class="font-mono text-xs text-muted-foreground">Key <span id="autolarisKey">••••</span></p>
               <p id="autolarisStatus" class="text-xs empty:hidden" role="status" aria-live="polite"></p>
@@ -73,11 +73,11 @@ const links = [
       </CardHeader>
       <CardContent className="px-0">
         <nav aria-label="Halaman pengaturan">
-          <ul class="divide-y">
+          <ul class="divide-y divide-border">
             {links.map(({ href, icon: Icon, title, detail }) => (
               <li>
-                <a href={href} class="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/60">
-                  <span class="grid size-9 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground" aria-hidden="true"><Icon className="size-4" /></span>
+                <a href={href} class="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-accent/60">
+                  <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <span class="min-w-0 flex-1">
                     <span class="block font-medium text-foreground">{title}</span>
                     <span class="block text-sm text-muted-foreground">{detail}</span>
@@ -102,13 +102,13 @@ const links = [
       if (!node) return;
       node.setAttribute('role', state === 'error' ? 'alert' : 'status');
       node.textContent = message;
-      node.className = `text-xs empty:hidden ${state === 'success' ? 'text-emerald-700' : state === 'error' ? 'text-rose-700' : 'text-muted-foreground'}`;
+      node.className = `text-xs empty:hidden ${state === 'success' ? 'text-emerald-700 dark:text-emerald-400' : state === 'error' ? 'text-destructive' : 'text-muted-foreground'}`;
     };
     const badge = (id: string, ready: boolean, label?: string) => {
       const node = document.getElementById(id);
       if (!node) return;
       node.textContent = label ?? (ready ? 'Aktif' : 'Belum dikonfigurasi');
-      node.className = `rounded-md border px-1.5 py-0.5 text-xs font-medium ${ready ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`;
+      node.className = `rounded-md border px-1.5 py-0.5 text-xs font-medium ${ready ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400' : 'border-amber-500/30 bg-amber-500/15 text-amber-800 dark:text-amber-300'}`;
     };
     const loading = document.getElementById('settingsLoading');
     fetch('/api/admin/settings', { headers: { Accept: 'application/json' } })

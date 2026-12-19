@@ -68,7 +68,7 @@ type LandingPageRow = {
 /** A 40px tile: big enough to tell pages apart, small enough not to crowd. */
 function LandingThumb({ src, title }: { src?: string | null; title: string }) {
   if (!src) {
-    return <span aria-hidden="true" className="size-10 shrink-0 rounded-md border border-slate-200 bg-slate-100" />;
+    return <span aria-hidden="true" className="size-10 shrink-0 rounded-md border border-border bg-muted" />;
   }
   return (
     <img
@@ -79,7 +79,7 @@ function LandingThumb({ src, title }: { src?: string | null; title: string }) {
       height={40}
       loading="lazy"
       decoding="async"
-      className="size-10 shrink-0 rounded-md border border-slate-200 bg-slate-50 object-cover"
+      className="size-10 shrink-0 rounded-md border border-border bg-muted object-cover"
     />
   );
 }
@@ -354,21 +354,21 @@ export default function LandingPageCatalog() {
       return {
         type: "native",
         label: "Native Astro",
-        color: "bg-sky-50 text-sky-700 border-sky-200",
+        color: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
       };
     }
     if (id.startsWith("static:")) {
-      return { type: "static", label: "Static Astro", color: "bg-emerald-50 text-emerald-700 border-emerald-200" };
+      return { type: "static", label: "Static Astro", color: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" };
     }
     const s = slug.toLowerCase();
     const t = title.toLowerCase();
     if (s.includes("ai-") || t.includes("ai") || t.includes("prompt")) {
-      return { type: "ai", label: "AI Generated", color: "bg-purple-50 text-purple-700 border-purple-200" };
+      return { type: "ai", label: "AI Generated", color: "border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300" };
     }
     if (s.includes("ext-") || s.includes("inject") || t.includes("external") || t.includes("import")) {
-      return { type: "injected", label: "External Injected", color: "bg-amber-50 text-amber-800 border-amber-200" };
+      return { type: "injected", label: "External Injected", color: "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300" };
     }
-    return { type: "manual", label: "CMS Manual", color: "bg-blue-50 text-blue-700 border-blue-200" };
+    return { type: "manual", label: "CMS Manual", color: "border-border bg-muted text-muted-foreground" };
   }
 
   const filtered = pages.filter((p) => {
@@ -408,8 +408,8 @@ export default function LandingPageCatalog() {
   return (
     <div className="space-y-4">
       {/* Control Bar & Filter Header */}
-      <div className="flex flex-col gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 w-full">
+      <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
+        <div className="flex w-full flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-center">
           {/* Search Input */}
           <SearchInput className="w-full sm:w-80" placeholder="Cari judul, slug, atau produk" aria-label="Cari landing page" value={search} onValueChange={setSearch} />
 
@@ -426,28 +426,28 @@ export default function LandingPageCatalog() {
               href="/admin/landing-pages/new"
               className={buttonVariants({ variant: "default", className: "shrink-0" })}
             >
-              <Plus className="w-3.5 h-3.5 mr-1.5" />
+              <Plus className="mr-1.5 size-3.5" />
               Buat Landing Page
             </a>
           </div>
         </div>
 
         {/* Filter Sub-bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
           {/* Status Tabs Filter */}
-          <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-lg bg-slate-100 p-1 text-xs font-medium">
+          <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-muted/60 p-1 text-xs font-medium">
             <button
               type="button"
               onClick={() => setStatusFilter("all")}
               aria-pressed={statusFilter === "all"}
-              className={`flex shrink-0 items-center gap-1.5 px-2.5 py-1 rounded-md transition-all ${
+              className={`flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors ${
                 statusFilter === "all"
-                  ? "bg-white text-slate-900 shadow-xs font-semibold"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-card font-semibold text-foreground ring-1 ring-border"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
               Semua
-              <span className="rounded-full bg-slate-200/80 px-1.5 py-0.5 text-xs tabular-nums text-slate-700">
+              <span className="rounded-full bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
                 {pages.length}
               </span>
             </button>
@@ -455,14 +455,14 @@ export default function LandingPageCatalog() {
               type="button"
               onClick={() => setStatusFilter("published")}
               aria-pressed={statusFilter === "published"}
-              className={`flex shrink-0 items-center gap-1.5 px-2.5 py-1 rounded-md transition-all ${
+              className={`flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors ${
                 statusFilter === "published"
-                  ? "bg-white text-emerald-700 shadow-xs font-semibold"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-card font-semibold text-emerald-700 ring-1 ring-border dark:text-emerald-400"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
               Published
-              <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-xs tabular-nums text-emerald-800">
+              <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-xs tabular-nums text-emerald-700 dark:text-emerald-400">
                 {publishedCount}
               </span>
             </button>
@@ -470,14 +470,14 @@ export default function LandingPageCatalog() {
               type="button"
               onClick={() => setStatusFilter("draft")}
               aria-pressed={statusFilter === "draft"}
-              className={`flex shrink-0 items-center gap-1.5 px-2.5 py-1 rounded-md transition-all ${
+              className={`flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors ${
                 statusFilter === "draft"
-                  ? "bg-white text-amber-700 shadow-xs font-semibold"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-card font-semibold text-amber-800 ring-1 ring-border dark:text-amber-300"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
               Draft
-              <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-xs tabular-nums text-amber-800">
+              <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-xs tabular-nums text-amber-800 dark:text-amber-300">
                 {draftCount}
               </span>
             </button>
@@ -485,21 +485,20 @@ export default function LandingPageCatalog() {
               type="button"
               onClick={() => setStatusFilter("product_page")}
               aria-pressed={statusFilter === "product_page"}
-              className={`flex shrink-0 items-center gap-1.5 px-2.5 py-1 rounded-md transition-all ${
+              className={`flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors ${
                 statusFilter === "product_page"
-                  ? "bg-white text-blue-700 shadow-xs font-semibold"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-card font-semibold text-foreground ring-1 ring-border"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
               <Star className="size-3.5 fill-amber-400 text-amber-500" />
               Produk Utama
-              <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-xs tabular-nums text-blue-800">
+              <span className="rounded-full bg-muted px-1.5 py-0.5 text-xs tabular-nums text-foreground">
                 {productPageCount}
               </span>
             </button>
           </div>
 
-          {/* A toolbar filter, so the shared FilterSelect: the hand-built segment wrapped "CMS Manual" onto two lines on a phone. */}
           <div className="w-full sm:w-52">
             <FilterSelect
               id="landing-source-filter"
@@ -514,20 +513,20 @@ export default function LandingPageCatalog() {
       </div>
 
       {/* Main Catalog Card */}
-      <Card className="border border-slate-200 shadow-xs overflow-hidden">
+      <Card className="gap-0 overflow-hidden py-0">
         <CardContent className="p-0">
           {loading ? (
-            <div className="flex flex-col items-center justify-center gap-2 py-12 text-slate-400">
-              <div className="w-6 h-6 border-2 border-slate-300 border-t-blue-600 rounded-full animate-spin" />
+            <div className="flex flex-col items-center justify-center gap-2 py-12 text-muted-foreground">
+              <Loader2 className="size-5 animate-spin" aria-hidden="true" />
               <span className="text-xs font-medium">Memuat katalog landing page...</span>
             </div>
           ) : filtered.length === 0 ? (
             <div className="px-4 py-12 text-center">
               {search || statusFilter !== "all" || sourceFilter !== "all" ? (
-                <div className="flex flex-col items-center justify-center max-w-sm mx-auto text-center space-y-2">
-                  <Search className="w-8 h-8 text-slate-300 stroke-[1.5]" />
-                  <p className="text-sm font-medium text-slate-800">Tidak ada landing page yang cocok</p>
-                  <p className="text-xs text-slate-500">
+                <div className="mx-auto flex max-w-sm flex-col items-center justify-center space-y-2 text-center">
+                  <Search className="size-6 text-muted-foreground" />
+                  <p className="text-sm font-medium text-foreground">Tidak ada landing page yang cocok</p>
+                  <p className="text-xs text-muted-foreground">
                     Coba ubah kata kunci pencarian atau filter status yang dipilih.
                   </p>
                   <Button
@@ -544,13 +543,11 @@ export default function LandingPageCatalog() {
                   </Button>
                 </div>
               ) : (
-                <div className="flex flex-col items-center justify-center max-w-md mx-auto text-center space-y-3 py-4">
-                  <div className="w-12 h-12 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center">
-                    <Globe className="w-6 h-6 stroke-[1.5]" />
-                  </div>
+                <div className="mx-auto flex max-w-md flex-col items-center justify-center space-y-3 py-4 text-center">
+                  <Globe className="size-6 text-muted-foreground" />
                   <div>
-                    <h3 className="text-sm font-semibold text-slate-900">Belum ada Landing Page</h3>
-                    <p className="text-xs text-slate-500 mt-1 max-w-xs">
+                    <h3 className="text-sm font-semibold text-foreground">Belum ada Landing Page</h3>
+                    <p className="mt-1 max-w-xs text-xs text-muted-foreground">
                       Buat landing page native pertama Anda untuk mempromosikan produk katalog secara efektif.
                     </p>
                   </div>
@@ -558,7 +555,7 @@ export default function LandingPageCatalog() {
                     href="/admin/landing-pages/new"
                     className={cn(buttonVariants({ variant: "default" }), "mt-1")}
                   >
-                    <Plus className="w-3.5 h-3.5 mr-1.5" />
+                    <Plus className="mr-1.5 size-3.5" />
                     Buat Landing Page Baru
                   </a>
                 </div>
@@ -587,16 +584,16 @@ export default function LandingPageCatalog() {
                   return (
                     <article
                       key={page.id}
-                      className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-xs"
+                      className="min-w-0 rounded-lg border border-border bg-card p-4"
                     >
                       {/* Title + status — desktop columns 1 and 4 */}
                       <div className="flex items-start justify-between gap-2">
                         <LandingThumb src={page.thumbnail} title={page.title} />
                         <div className="min-w-0 flex-1">
-                          <h3 className="text-sm font-semibold text-slate-900">
+                          <h3 className="text-sm font-semibold text-foreground">
                             <a
                               href={isStatic ? `/${page.slug}` : `/admin/landing-pages/${page.id}/edit`}
-                              className="line-clamp-2 break-words hover:text-blue-600 transition-colors"
+                              className="line-clamp-2 break-words transition-colors hover:underline"
                             >
                               {page.title}
                             </a>
@@ -604,18 +601,18 @@ export default function LandingPageCatalog() {
                         </div>
                         <div className="flex shrink-0 flex-col items-end gap-1">
                           {isActive ? (
-                            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-200/60 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                              <span className="size-1.5 rounded-full bg-emerald-500" />
                               Published
                             </span>
                           ) : (
-                            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
-                              <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+                              <span className="size-1.5 rounded-full bg-muted-foreground/60" />
                               Draft
                             </span>
                           )}
                           {Boolean(Number(page.is_product_page)) && (
-                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
                               <Star className="size-3 fill-amber-400 text-amber-500" />
                               Produk Utama
                             </span>
@@ -629,8 +626,8 @@ export default function LandingPageCatalog() {
                           className={cn(
                             "min-w-0 flex-1 truncate rounded px-1.5 py-1 font-mono text-xs",
                             Number(page.is_product_page)
-                              ? "border border-amber-200/70 bg-amber-50/80 font-medium text-amber-900"
-                              : "bg-slate-100 text-slate-500"
+                              ? "border border-amber-500/30 bg-amber-500/10 font-medium text-amber-900 dark:text-amber-200"
+                              : "bg-muted text-muted-foreground"
                           )}
                           title={
                             page.custom_domain_hostname
@@ -649,10 +646,10 @@ export default function LandingPageCatalog() {
                           onClick={() => handleCopyLink(page)}
                           title="Salin URL lengkap"
                           aria-label={`Salin URL /${page.slug}`}
-                          className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-900"
+                          className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                         >
                           {copiedSlug === page.slug ? (
-                            <Check className="size-4 text-emerald-600" />
+                            <Check className="size-4 text-emerald-600 dark:text-emerald-400" />
                           ) : (
                             <Copy className="size-4" />
                           )}
@@ -660,33 +657,33 @@ export default function LandingPageCatalog() {
                       </div>
 
                       {/* Sumber + produk — desktop columns 2 and 3 */}
-                      <dl className="mt-3 space-y-2 rounded-lg bg-slate-50/80 p-2.5">
+                      <dl className="mt-3 space-y-2 rounded-md bg-muted/50 p-2.5">
                         <div className="flex items-center justify-between gap-2">
-                          <dt className="text-xs font-semibold uppercase text-slate-500">
+                          <dt className="text-xs font-medium uppercase text-muted-foreground">
                             Tipe Sumber
                           </dt>
                           <dd>
-                            <span className={`inline-block px-2 py-0.5 rounded border text-xs font-semibold ${srcBadge.color}`}>
+                            <span className={`inline-block rounded border px-2 py-0.5 text-xs font-medium ${srcBadge.color}`}>
                               {srcBadge.label}
                             </span>
                           </dd>
                         </div>
                         <div>
-                          <dt className="text-xs font-semibold uppercase text-slate-500">
+                          <dt className="text-xs font-medium uppercase text-muted-foreground">
                             Produk Terkait
                           </dt>
-                          <dd className="mt-0.5 break-words text-xs font-medium text-slate-800">
+                          <dd className="mt-0.5 break-words text-xs font-medium text-foreground">
                             {page.product_title || (isStatic ? "Static Landing Page" : "Unknown Product")}
                           </dd>
                           {page.product_id && (
-                            <dd className="mt-1 break-all font-mono text-xs text-slate-500">
+                            <dd className="mt-1 break-all font-mono text-xs text-muted-foreground">
                               ID: {page.product_id}
                             </dd>
                           )}
                         </div>
                         {!page.id.startsWith("static:") && (
                           <div>
-                            <dt className="mb-1 text-xs font-semibold uppercase text-slate-500">
+                            <dt className="mb-1 text-xs font-medium uppercase text-muted-foreground">
                               Domain LP
                             </dt>
                             <dd>
@@ -714,9 +711,9 @@ export default function LandingPageCatalog() {
                                 </SelectContent>
                               </Select>
                               {customDomains.length === 0 && (
-                                <p className="mt-1 text-xs text-slate-500">
+                                <p className="mt-1 text-xs text-muted-foreground">
                                   Belum ada custom domain.{" "}
-                                  <a href="/admin/settings/domains" className="text-slate-700 underline underline-offset-2 hover:text-slate-900">
+                                  <a href="/admin/settings/domains" className="text-foreground underline underline-offset-2">
                                     Tambah domain
                                   </a>
                                 </p>
@@ -854,13 +851,13 @@ export default function LandingPageCatalog() {
                     <col className="w-24" />
                     <col className="w-28" />
                   </colgroup>
-                  <TableHeader className="bg-slate-50/80">
+                  <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead className="pl-4 text-xs font-semibold text-slate-700">Landing Page</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-700">Produk Terkait</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-700">Domain LP</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-700">Status</TableHead>
-                      <TableHead className="pr-4 text-xs font-semibold text-slate-700 text-right">Aksi</TableHead>
+                      <TableHead className="pl-4">Landing Page</TableHead>
+                      <TableHead>Produk Terkait</TableHead>
+                      <TableHead>Domain LP</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="pr-4 text-right">Aksi</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -870,7 +867,7 @@ export default function LandingPageCatalog() {
                         const srcBadge = getSourceType(page.id, page.slug, page.title);
 
                         return (
-                          <TableRow key={page.id} className="hover:bg-slate-50/60 transition-colors">
+                          <TableRow key={page.id}>
                             {/* Title, slug and source */}
                             <TableCell className="py-3 pl-4 whitespace-normal">
                               <div className="flex items-start gap-3">
@@ -879,7 +876,7 @@ export default function LandingPageCatalog() {
                               <a
                                 href={isStatic ? `/${page.slug}` : `/admin/landing-pages/${page.id}/edit`}
                                 title={page.title}
-                                className="line-clamp-2 break-words text-sm font-semibold leading-snug text-slate-900 transition-colors hover:text-blue-600"
+                                className="line-clamp-2 break-words text-sm font-semibold leading-snug text-foreground transition-colors hover:underline"
                               >
                                 {page.title}
                               </a>
@@ -888,8 +885,8 @@ export default function LandingPageCatalog() {
                                   className={cn(
                                     "min-w-0 truncate rounded px-1.5 py-0.5 font-mono text-xs",
                                     Number(page.is_product_page)
-                                      ? "border border-amber-200/70 bg-amber-50/80 font-medium text-amber-900"
-                                      : "bg-slate-100 text-slate-500"
+                                      ? "border border-amber-500/30 bg-amber-500/10 font-medium text-amber-900 dark:text-amber-200"
+                                      : "bg-muted text-muted-foreground"
                                   )}
                                   title={
                                     page.custom_domain_hostname
@@ -908,19 +905,19 @@ export default function LandingPageCatalog() {
                                   onClick={() => handleCopyLink(page)}
                                   title="Salin URL lengkap"
                                   aria-label={`Salin URL ${page.slug}`}
-                                  className="shrink-0 rounded p-0.5 text-slate-400 transition-colors hover:text-slate-700"
+                                  className="shrink-0 rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
                                 >
                                   {copiedSlug === page.slug ? (
-                                    <Check className="w-3 h-3 text-emerald-600" />
+                                    <Check className="size-3 text-emerald-600 dark:text-emerald-400" />
                                   ) : (
-                                    <Copy className="w-3 h-3" />
+                                    <Copy className="size-3" />
                                   )}
                                 </button>
-                                <span className={`shrink-0 whitespace-nowrap rounded border px-1.5 py-px text-xs font-semibold ${srcBadge.color}`}>
+                                <span className={`shrink-0 whitespace-nowrap rounded border px-1.5 py-px text-xs font-medium ${srcBadge.color}`}>
                                   {srcBadge.label}
                                 </span>
                                 {Boolean(Number(page.is_product_page)) && (
-                                  <span className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-200 bg-amber-50 px-1.5 py-px text-xs font-semibold text-amber-800">
+                                  <span className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-500/30 bg-amber-500/15 px-1.5 py-px text-xs font-medium text-amber-800 dark:text-amber-300">
                                     <Star className="size-3 fill-amber-400 text-amber-500" />
                                     Produk Utama
                                   </span>
@@ -934,19 +931,19 @@ export default function LandingPageCatalog() {
                             <TableCell className="py-3 whitespace-normal">
                               <p
                                 title={page.product_title || undefined}
-                                className="line-clamp-2 break-words text-xs font-medium leading-snug text-slate-800"
+                                className="line-clamp-2 break-words text-xs font-medium leading-snug text-foreground"
                               >
                                 {page.product_title || (isStatic ? "Static Landing Page" : "Unknown Product")}
                               </p>
                               {page.product_id && (
-                                <p className="mt-0.5 font-mono text-xs text-slate-400">ID: {page.product_id}</p>
+                                <p className="mt-0.5 font-mono text-xs text-muted-foreground">ID: {page.product_id}</p>
                               )}
                             </TableCell>
 
                             {/* Custom Domain Selector */}
                             <TableCell className="py-3 whitespace-normal">
                               {page.id.startsWith("static:") ? (
-                                <span className="text-xs text-slate-500">Domain utama toko</span>
+                                <span className="text-xs text-muted-foreground">Domain utama toko</span>
                               ) : (
                                 <div className="space-y-1">
                                   <Select
@@ -975,7 +972,7 @@ export default function LandingPageCatalog() {
                                   {customDomains.length === 0 && (
                                     <a
                                       href="/admin/settings/domains"
-                                      className="inline-block text-xs text-slate-500 underline underline-offset-2 hover:text-slate-900"
+                                      className="inline-block text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
                                     >
                                       + Tambah domain
                                     </a>
@@ -987,13 +984,13 @@ export default function LandingPageCatalog() {
                             {/* Status */}
                             <TableCell className="py-3">
                               {isActive ? (
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/60">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                                  <span className="size-1.5 rounded-full bg-emerald-500" />
                                   Published
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+                                  <span className="size-1.5 rounded-full bg-muted-foreground/60" />
                                   Draft
                                 </span>
                               )}
@@ -1006,20 +1003,20 @@ export default function LandingPageCatalog() {
                                   href={`/${page.slug}?preview=1`}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className={buttonVariants({ variant: "ghost", size: "icon", className: "text-slate-500 hover:text-slate-900" })}
+                                  className={buttonVariants({ variant: "ghost", size: "icon", className: "text-muted-foreground hover:text-foreground" })}
                                   title="Preview Live"
                                   aria-label={`Preview ${page.title}`}
                                 >
-                                  <ExternalLink className="w-3.5 h-3.5" />
+                                  <ExternalLink className="size-3.5" />
                                 </a>
                                 {!isStatic && (
                                   <a
                                     href={`/admin/landing-pages/${page.id}/edit`}
-                                    className={buttonVariants({ variant: "ghost", size: "icon", className: "text-slate-500 hover:text-slate-900" })}
+                                    className={buttonVariants({ variant: "ghost", size: "icon", className: "text-muted-foreground hover:text-foreground" })}
                                     title="Edit Builder"
                                     aria-label={`Edit ${page.title}`}
                                   >
-                                    <Pencil className="w-3.5 h-3.5" />
+                                    <Pencil className="size-3.5" />
                                   </a>
                                 )}
 
@@ -1028,13 +1025,13 @@ export default function LandingPageCatalog() {
                                     <Button
                                       variant="ghost"
                                       size="icon"
-                                      className="text-slate-500 hover:text-slate-900"
+                                      className="text-muted-foreground hover:text-foreground"
                                       aria-label={`Aksi lain untuk ${page.title}`}
                                     >
                                       {duplicatingPageId === page.id ? (
-                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        <Loader2 className="size-3.5 animate-spin" />
                                       ) : (
-                                        <MoreHorizontal className="w-3.5 h-3.5" />
+                                        <MoreHorizontal className="size-3.5" />
                                       )}
                                     </Button>
                                   </DropdownMenuTrigger>
@@ -1044,7 +1041,7 @@ export default function LandingPageCatalog() {
                                         disabled={duplicatingPageId !== null}
                                         onClick={() => void handleDuplicate(page)}
                                       >
-                                        <Layers className="w-3.5 h-3.5 mr-2 text-slate-500" />
+                                        <Layers className="mr-2 size-3.5 text-muted-foreground" />
                                         Duplikasi Page
                                       </DropdownMenuItem>
                                     )}
@@ -1058,7 +1055,7 @@ export default function LandingPageCatalog() {
                                             "mr-2 size-3.5",
                                             Number(page.is_product_page)
                                               ? "fill-amber-400 text-amber-500"
-                                              : "text-slate-400"
+                                              : "text-muted-foreground"
                                           )}
                                         />
                                         {Number(page.is_product_page)
@@ -1067,17 +1064,17 @@ export default function LandingPageCatalog() {
                                       </DropdownMenuItem>
                                     )}
                                     <DropdownMenuItem onClick={() => handleCopyLink(page)}>
-                                      <Copy className="w-3.5 h-3.5 mr-2 text-slate-500" />
+                                      <Copy className="mr-2 size-3.5 text-muted-foreground" />
                                       Salin Link
                                     </DropdownMenuItem>
                                     {!isStatic && (
                                       <>
                                         <DropdownMenuSeparator />
                                         <DropdownMenuItem
-                                          className="text-red-600 focus:text-red-600 focus:bg-red-50"
+                                          variant="destructive"
                                           onClick={() => setPageToDelete(page)}
                                         >
-                                          <Trash2 className="w-3.5 h-3.5 mr-2" />
+                                          <Trash2 className="mr-2 size-3.5" />
                                           Hapus Landing Page
                                         </DropdownMenuItem>
                                       </>
@@ -1098,11 +1095,11 @@ export default function LandingPageCatalog() {
       </Card>
 
       {totalPages > 1 && (
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border border-slate-200 bg-white rounded-xl px-5 py-3.5 shadow-xs">
-          <p className="text-xs text-slate-500 font-medium">
-            Menampilkan <span className="font-semibold text-slate-900">{(page - 1) * itemsPerPage + 1}</span>–
-            <span className="font-semibold text-slate-900">{Math.min(page * itemsPerPage, filtered.length)}</span> dari{" "}
-            <span className="font-semibold text-slate-900">{filtered.length}</span> landing page
+        <div className="flex flex-col items-center justify-between gap-3 rounded-lg border border-border bg-card px-5 py-3.5 sm:flex-row">
+          <p className="text-xs font-medium text-muted-foreground">
+            Menampilkan <span className="font-semibold text-foreground">{(page - 1) * itemsPerPage + 1}</span>–
+            <span className="font-semibold text-foreground">{Math.min(page * itemsPerPage, filtered.length)}</span> dari{" "}
+            <span className="font-semibold text-foreground">{filtered.length}</span> landing page
           </p>
           <div className="flex items-center gap-1.5">
             <Button
@@ -1110,11 +1107,10 @@ export default function LandingPageCatalog() {
               size="sm"
               disabled={page <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="px-3 bg-white"
             >
               Sebelumnya
             </Button>
-            <div className="flex items-center gap-1 px-2 text-xs font-semibold text-slate-700">
+            <div className="flex items-center gap-1 px-2 text-xs font-semibold text-foreground">
               Halaman {page} dari {totalPages}
             </div>
             <Button
@@ -1122,7 +1118,6 @@ export default function LandingPageCatalog() {
               size="sm"
               disabled={page >= totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="px-3 bg-white"
             >
               Selanjutnya
             </Button>
@@ -1134,22 +1129,22 @@ export default function LandingPageCatalog() {
       <Dialog open={!!pageToDelete} onOpenChange={(open) => !open && setPageToDelete(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-base font-semibold text-slate-900 flex items-center gap-2">
-              <Trash2 className="w-4 h-4 text-red-600" />
+            <DialogTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
+              <Trash2 className="size-4 text-destructive" />
               Hapus Landing Page
             </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500 mt-1">
+            <DialogDescription className="mt-1 text-xs text-muted-foreground">
               Apakah Anda yakin ingin menghapus landing page ini? URL publik tidak dapat diakses lagi setelah dihapus.
             </DialogDescription>
           </DialogHeader>
 
           {pageToDelete && (
-            <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 text-xs space-y-1 my-1">
-              <div className="font-semibold text-slate-900">{pageToDelete.title}</div>
-              <div className="text-slate-500 font-mono">/{pageToDelete.slug}</div>
+            <div className="my-1 space-y-1 rounded-md border border-border bg-muted/50 p-3 text-xs">
+              <div className="font-semibold text-foreground">{pageToDelete.title}</div>
+              <div className="font-mono text-muted-foreground">/{pageToDelete.slug}</div>
               {pageToDelete.product_title && (
-                <div className="text-slate-600 pt-1 border-t border-slate-200/80">
-                  Produk: <span className="font-medium text-slate-800">{pageToDelete.product_title}</span>
+                <div className="border-t border-border pt-1 text-muted-foreground">
+                  Produk: <span className="font-medium text-foreground">{pageToDelete.product_title}</span>
                 </div>
               )}
             </div>
@@ -1161,7 +1156,6 @@ export default function LandingPageCatalog() {
               size="sm"
               onClick={() => setPageToDelete(null)}
               disabled={isDeleting}
-              
             >
               Batal
             </Button>
@@ -1170,7 +1164,6 @@ export default function LandingPageCatalog() {
               size="sm"
               onClick={handleDelete}
               disabled={isDeleting}
-              className="bg-red-600 hover:bg-red-700"
             >
               {isDeleting ? "Menghapus..." : "Ya, Hapus Landing Page"}
             </Button>

@@ -40,8 +40,10 @@ test("a store that never activates a plugin carries none of it, and its hooks ne
   globalThis.fetch = (async () => { calls += 1; return new Response("{}", { status: 201 }); }) as typeof fetch;
 
   assert.equal(table("plugin_kelola_orders"), false);
+  assert.equal(table("plugin_csai_webhook_deliveries"), false);
   assert.deepEqual((await listPlugins(database)).map(({ id, installed, enabled }) => ({ id, installed, enabled })), [
     { id: "kelola", installed: false, enabled: false },
+    { id: "csai-webhooks", installed: false, enabled: false },
   ]);
   // Even with the env pair present, an inactive plugin sends nothing.
   assert.deepEqual(await runPluginCron(database, env, new Date()), {});
@@ -66,6 +68,15 @@ test("activate creates the plugin's table; deactivate keeps it; uninstall remove
   await uninstallPlugin(database, "kelola");
   assert.equal(table("plugin_kelola_orders"), false);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM plugins").get()?.n, 0);
+
+  // Same ADR-028 lifecycle for csai-webhooks
+  assert.equal(await activatePlugin(database, "csai-webhooks"), true);
+  assert.equal(table("plugin_csai_webhook_deliveries"), true);
+  assert.deepEqual(await runPluginCron(database, {}, new Date()), { "csai-webhooks": 0 });
+  await deactivatePlugin(database, "csai-webhooks");
+  assert.equal(table("plugin_csai_webhook_deliveries"), true, "delivery log survives deactivation");
+  await uninstallPlugin(database, "csai-webhooks");
+  assert.equal(table("plugin_csai_webhook_deliveries"), false);
   assert.equal(await activatePlugin(database, "nope"), false);
 });
 

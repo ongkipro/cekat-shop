@@ -15,6 +15,7 @@ import {
   sameMengantarSlot,
 } from "./mengantar-order.ts";
 import { getProviderConfig } from "./provider-config.ts";
+import { scheduleOrderEvent } from "../plugins/registry.ts";
 import {
   acceptedShipmentId,
   ACCEPTED_MARKER,
@@ -586,6 +587,16 @@ export async function dispatchOrderToMengantar(
       }
       throw new Error(`${conflictMessage} (${accepted.providerOrderId})`);
     }
+    scheduleOrderEvent(
+      database,
+      {
+        type: "shipment.status_updated",
+        orderId: order.id,
+        shippingStatus: accepted.shippingStatus,
+        cnoteNo: accepted.cnoteNo || null,
+      },
+      locals,
+    );
     if (pickupPayload.type === "scheduledPickup" && pickup.choice.type === "scheduledPickup" && order.warehouse_id) {
       // The shipment is the provider's now; a failed local link only leaves
       // it listed as needing pickup on the shipping page.

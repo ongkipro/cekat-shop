@@ -9,7 +9,7 @@ export function StoreMark({ logo, name, className }: { logo?: string; name: stri
     return <img src={logo} alt={name} className={cn("shrink-0 object-contain", className)} />;
   }
   return (
-    <span aria-hidden="true" className={cn("grid shrink-0 place-items-center rounded-lg bg-slate-900 text-sm font-semibold text-white", className)}>
+    <span aria-hidden="true" className={cn("grid shrink-0 place-items-center rounded-lg bg-primary text-sm font-semibold text-primary-foreground", className)}>
       {(name.trim()[0] || "A").toUpperCase()}
     </span>
   );

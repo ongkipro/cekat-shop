@@ -10,6 +10,7 @@ import { getRuntimeEnv } from '../../../../lib/env.ts';
 import { shippingStatusLabel } from '../../../../lib/shipping-status.ts';
 import { readOrderFollowUpsFor, type OrderFollowUp } from '../../../../lib/order-follow-up.ts';
 import { dispatchOrderToMengantar } from '../../../../lib/mengantar-dispatch.ts';
+import { scheduleOrderEvents, type PluginOrderEvent } from '../../../../plugins/registry.ts';
 import { parseMengantarPickupChoice } from '../../../../lib/mengantar-order.ts';
 import {
   runMengantarOrderQueue,
@@ -573,11 +574,29 @@ export const POST: APIRoute = async ({ request, locals }) => {
     }
 
     try {
+      const beforeRows = await db
+        .prepare(
+          `SELECT id, shipping_status FROM orders WHERE id IN (${update.orderIds.map(() => '?').join(', ')})`,
+        )
+        .bind(...update.orderIds)
+        .all<{ id: number; shipping_status: string }>();
+      const changedIds = (beforeRows.results ?? [])
+        .filter((row) => row.shipping_status !== update.status)
+        .map((row) => Number(row.id));
+
       const updatedCount = await updateAdminOrderShippingStatuses(
         db,
         update.orderIds,
         update.status,
       );
+      if (changedIds.length > 0) {
+        const events: PluginOrderEvent[] = changedIds.map((orderId) =>
+          update.status === 'cancelled'
+            ? { type: 'order.cancelled', orderId }
+            : { type: 'shipment.status_updated', orderId, shippingStatus: update.status },
+        );
+        scheduleOrderEvents(db, events, locals);
+      }
       return jsonOk({
         message: `${updatedCount} order berhasil diubah ke ${shippingStatusLabel(update.status)}.`,
         data: {

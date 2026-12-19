@@ -5,6 +5,7 @@ import { cn } from '../../lib/utils';
 import { Skeleton } from '../ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table';
 import { AdminDateRangeFilter, type AdminDateSelection } from './AdminDateRangeFilter';
+import { CsAnalyticsView } from './CsAnalyticsView';
 import { FilterBar, FilterField, FilterSelect, SearchInput } from './filter-bar';
 import { INSIGHTS_CHANNEL_OPTIONS, UTM_NONE_LABEL, insightsDateSelection, insightsInitialQuery, insightsMoney as money, insightsNumber as number, insightsOrderLink, insightsPercent as percent, sortInsightRows, withInsightsPeriod, type InsightsReport as Report } from '../../lib/insights-view';
 import { INSIGHTS_MAX_RANGE_DAYS } from '../../lib/insights-period';
@@ -44,8 +45,8 @@ function ReturnShare({ value }: { value: number }) {
 }
 function Empty({ reset }: { reset: () => void }) { return <div className={sectionClass}><h3 className="text-base font-semibold">Belum ada data pada pilihan ini</h3><p className="my-3 text-sm text-muted-foreground">Coba periode atau filter lain. Data akan muncul setelah toko menerima lead atau pesanan.</p><Button variant="outline" onClick={reset}>Reset filter</Button></div>; }
 
-export function InsightsReport({ report, initialQuery = '', sources = [], products = [], mayReadOrders = false, initialData }: {
-  report: Report; initialQuery?: string; sources?: Choice[]; products?: Choice[]; mayReadOrders?: boolean; initialData?: ReportData;
+export function InsightsReport({ report, initialQuery = '', sources = [], products = [], mayReadOrders = false, mayManageSla = false, initialData }: {
+  report: Report; initialQuery?: string; sources?: Choice[]; products?: Choice[]; mayReadOrders?: boolean; mayManageSla?: boolean; initialData?: ReportData;
 }) {
   const [query, setQuery] = useState(() => insightsInitialQuery(initialQuery));
   const [date, setDate] = useState<AdminDateSelection>(() => insightsDateSelection(insightsInitialQuery(initialQuery)));
@@ -161,7 +162,16 @@ export function InsightsReport({ report, initialQuery = '', sources = [], produc
       {report === 'locations' && ((data as Locations).provinces.length || (data as Locations).incomplete_address.orders ? <LocationsView data={data as Locations} onPlace={place} /> : <Empty reset={reset} />)}
       {report === 'times' && ((data as Times).total ? <TimesView data={data as Times} /> : <Empty reset={reset} />)}
       {report === 'utm' && ((data as Utm).rows.length ? <UtmView data={data as Utm} /> : <Empty reset={reset} />)}
-      {report === 'cs' && ((data as CsPerf).rows.length ? <CsPerfView data={data as CsPerf} /> : <Empty reset={reset} />)}
+      {report === 'cs' && (
+        <CsAnalyticsView
+          data={data as CsPerf}
+          query={query}
+          mayReadOrders={mayReadOrders}
+          mayManageSla={mayManageSla}
+          onReload={() => setRetry((value) => value + 1)}
+          onReset={reset}
+        />
+      )}
     </>}
   </div>;
 }
@@ -177,10 +187,10 @@ const tableShell = 'hidden overflow-x-auto rounded-lg border border-border bg-ca
 const headCell = 'px-3 text-xs uppercase tracking-wide text-muted-foreground';
 // The pinned column needs an opaque fill: slate-50 is admin.css's thead and
 // row-hover colour, so the pinned cell matches its row in both states.
-const nameHead = cn(headCell, 'sticky left-0 z-[1] bg-slate-50');
+const nameHead = cn(headCell, 'sticky left-0 z-[1] bg-muted');
 const numHead = cn(headCell, 'text-right');
 const numCell = 'px-3 text-right tabular-nums';
-const pinned = 'sticky left-0 z-[1] bg-card [tr:hover>&]:bg-slate-50';
+const pinned = 'sticky left-0 z-[1] bg-card [tr:hover>&]:bg-muted';
 const nameCell = cn(pinned, 'min-w-48 max-w-80 whitespace-normal px-3');
 const listShell = 'divide-y divide-border rounded-lg border border-border bg-card md:hidden';
 
@@ -397,75 +407,5 @@ function UtmView({ data }: { data: Utm }) {
         metrics: row,
       }))} />
     </>}
-  </section>;
-}
-
-function CsPerfView({ data }: { data: CsPerf }) {
-  const quotaText = (row: CsPerf['rows'][number]) => {
-    if (row.whatsapp_id === null) return '—';
-    return row.daily_lead_limit > 0
-      ? `${number(row.today_used)} / ${number(row.daily_lead_limit)}`
-      : `${number(row.today_used)} / ∞`;
-  };
-  return <section className="flex min-w-0 flex-col gap-3">
-    <p className="text-sm">
-      {number(data.totals.total_orders)} order · {number(data.totals.closing_orders)} Closing ({percent(data.totals.closing_rate)}) · {number(data.totals.unfollowed_orders)} Belum FU · {money(data.totals.revenue)} omset
-    </p>
-    <p className="text-xs text-muted-foreground">
-      Kuota Hari Ini menghitung order riil hari ini WIB (lead tertinggal tidak memotong kuota). Closing mencakup order yang ditandai Closing, sudah dibayar, atau sudah dikirim (bukan batal/retur).
-    </p>
-    <ReportTable label="Performa CS">
-      <TableHeader>
-        <TableRow>
-          <TableHead className={nameHead}>CS / WhatsApp</TableHead>
-          <TableHead className={numHead}>Total Orders</TableHead>
-          <TableHead className={numHead}>Belum FU</TableHead>
-          <TableHead className={numHead}>Closing</TableHead>
-          <TableHead className={numHead}>Closing Rate</TableHead>
-          <TableHead className={numHead}>Batal</TableHead>
-          <TableHead className={numHead}>Revenue</TableHead>
-          <TableHead className={numHead}>Kuota Hari Ini</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {data.rows.map((row) => (
-          <TableRow key={row.key}>
-            <TableCell className={nameCell}>
-              <div className="break-words font-medium">
-                {row.label}
-                {row.is_backup && <span className="ml-1.5 text-xs text-amber-700">(Backup)</span>}
-              </div>
-              <div className="text-xs text-muted-foreground">
-                {[row.operator_username ? `@${row.operator_username}` : null, row.phone].filter(Boolean).join(' · ') || '—'}
-              </div>
-            </TableCell>
-            <TableCell className={numCell}>{number(row.total_orders)}</TableCell>
-            <TableCell className={numCell}>{number(row.unfollowed_orders)}</TableCell>
-            <TableCell className={numCell}>{number(row.closing_orders)}</TableCell>
-            <TableCell className={numCell}>{percent(row.closing_rate)}</TableCell>
-            <TableCell className={numCell}>{number(row.cancelled_orders)}</TableCell>
-            <TableCell className={numCell}>{money(row.revenue)}</TableCell>
-            <TableCell className={numCell}>{quotaText(row)}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </ReportTable>
-    <div className={listShell}>
-      {data.rows.map((row) => (
-        <ListRow
-          key={row.key}
-          title={row.label}
-          detail={[row.operator_username ? `@${row.operator_username}` : null, row.phone, row.is_backup ? 'Backup' : null].filter(Boolean).join(' · ')}
-          value={money(row.revenue)}
-          stats={[
-            ['Orders', number(row.total_orders)],
-            ['Belum FU', number(row.unfollowed_orders)],
-            ['Closing', `${number(row.closing_orders)} (${percent(row.closing_rate)})`],
-            ['Batal', number(row.cancelled_orders)],
-            ['Kuota WIB', quotaText(row)],
-          ]}
-        />
-      ))}
-    </div>
   </section>;
 }

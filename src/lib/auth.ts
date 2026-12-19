@@ -161,6 +161,15 @@ export function canAccessAdminRoute(role: AdminRole, pathname: string) {
       : ADMIN_PAGE_ROUTES;
     return routes.some((route) => matchesRoute(pathname, route));
   }
+  if (role === 'advertiser') {
+    // Performa CS & SLA targets belong strictly to owner and admin (team leader).
+    if (
+      matchesRoute(pathname, '/admin/analytics/cs') ||
+      matchesRoute(pathname, '/api/admin/insights/cs')
+    ) {
+      return false;
+    }
+  }
   const routes = pathname.startsWith('/api/admin')
     ? ROLE_API_ROUTES[role]
     : ROLE_PAGE_ROUTES[role];

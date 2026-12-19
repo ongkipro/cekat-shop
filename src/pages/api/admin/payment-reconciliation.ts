@@ -3,6 +3,7 @@ import { z } from "zod";
 import { jsonError, jsonOk } from "../../../lib/api.ts";
 import { getRuntimeEnv } from "../../../lib/env.ts";
 import { enqueuePurchaseForPaidOrder } from "../../../lib/paid-order-purchase.ts";
+import { scheduleOrderEvent } from "../../../plugins/registry.ts";
 import {
   confirmManualAutoLarisPayment,
   inquireAutoLarisPaymentStatus,
@@ -147,6 +148,13 @@ export const POST: APIRoute = async ({ request, locals }) => {
       purchase = await enqueuePurchaseForPaidOrder(database, locals, result.transaction.order_id);
     } catch (error) {
       console.error("paid-order-purchase-failed", error);
+    }
+    if (result.transitioned) {
+      scheduleOrderEvent(
+        database,
+        { type: "payment.received", orderId: result.transaction.order_id },
+        locals,
+      );
     }
     return jsonOk({
       data: {

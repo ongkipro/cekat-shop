@@ -43,25 +43,21 @@
      height, padding, radius and type, so a call site passes layout only
      (width, margin, shrink). admin-controls.test.ts refuses geometry overrides. */
   .btn-primary, .btn-blue, .btn-secondary {
-    @apply inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-transparent px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-300 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0;
+    @apply inline-flex h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-transparent px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0;
   }
 
-  .btn-primary {
-    @apply bg-slate-900 text-slate-50 hover:bg-slate-900/90;
-  }
-
-  .btn-blue {
-    @apply bg-blue-600 text-white hover:bg-blue-600/90;
+  .btn-primary, .btn-blue {
+    @apply bg-primary text-primary-foreground hover:bg-primary/90;
   }
 
   .btn-secondary {
-    @apply border-border bg-white text-slate-900 hover:bg-slate-100;
+    @apply border-border bg-card text-foreground hover:bg-accent hover:text-accent-foreground;
   }
 
   /* Flat Admin Section Utilities */
   .admin-flat-section {
     padding-bottom: 1.5rem;
-    border-bottom: 1px solid rgba(226, 232, 240, 0.7);
+    border-bottom: 1px solid var(--border);
     margin-bottom: 1.5rem;
   }
 
@@ -69,13 +65,13 @@
     /* The static-page twin of the shadcn Input (ui/input.tsx): same height,
        radius, border and type, so a form on an Astro page and one in an
        island look like one system. */
-    @apply flex min-h-10 w-full rounded-lg border border-input bg-white px-2.5 py-1.5 text-base transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:opacity-100 md:text-sm;
+    @apply flex min-h-10 w-full rounded-lg border border-input bg-card px-2.5 py-1.5 text-base text-foreground transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 dark:bg-input/30 md:text-sm;
   }
 
   .btn-primary:focus-visible,
   .btn-blue:focus-visible,
   .btn-secondary:focus-visible {
-    outline: 2px solid var(--focus-ring);
+    outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
 
@@ -119,136 +115,104 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-xl: calc(var(--radius) + 2px);
+  --radius-2xl: calc(var(--radius) + 4px);
+  --radius-3xl: calc(var(--radius) + 8px);
+  --radius-4xl: calc(var(--radius) + 12px);
 }
 
+/* Volum neutral ink OKLCH token layer (design/admin-contract.json). */
 :root {
-  --background: oklch(1 0 0);
+  --radius: 0.5rem;
+  --background: oklch(0.985 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.546 0.245 262.881);
-  --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.97 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.965 0 0);
   --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
+  --muted: oklch(0.965 0 0);
+  --muted-foreground: oklch(0.48 0 0);
+  --accent: oklch(0.955 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  /* Chart tokens: blue first, the admin accent, so a single series (Analitik
-     trend, the purchase-time heatmap) reads; the shadcn default made --chart-1
-     a 13%-contrast grey. Only the Analitik screens use these. */
-  --chart-1: oklch(0.546 0.245 262.881);
-  --chart-2: oklch(0.646 0.222 41.116);
-  --chart-3: oklch(0.6 0.118 184.704);
-  --chart-4: oklch(0.769 0.188 70.08);
+  --border: oklch(0.912 0 0);
+  --input: oklch(0.89 0 0);
+  --ring: oklch(0.65 0 0);
+  /* Chart series tokens: Volum calibrated high-contrast neutral + semantic accents. */
+  --chart-1: oklch(0.205 0 0);
+  --chart-2: oklch(0.56 0.14 162);
+  --chart-3: oklch(0.58 0.14 250);
+  --chart-4: oklch(0.68 0.15 75);
   --chart-5: oklch(0.556 0 0);
-  /* One radius for the whole operator UI, popups included: they portal to
-     <body>, outside .admin-shell, so a second value here made every select
-     and menu rounder than the control that opened it. */
-  --radius: 0.375rem;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar-accent: oklch(0.945 0 0);
+  --sidebar-accent-foreground: oklch(0.145 0 0);
+  --sidebar-border: oklch(0.912 0 0);
+  --sidebar-ring: oklch(0.65 0 0);
 }
 
 .dark {
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
+  --card: oklch(0.185 0 0);
   --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
+  --popover: oklch(0.195 0 0);
   --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.546 0.245 262.881);
-  --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.269 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.185 0 0);
+  --secondary: oklch(0.245 0 0);
   --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
+  --muted: oklch(0.235 0 0);
+  --muted-foreground: oklch(0.68 0 0);
+  --accent: oklch(0.265 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 16%);
   --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.623 0.214 259.815);
-  --chart-2: oklch(0.705 0.213 47.604);
-  --chart-3: oklch(0.696 0.17 162.48);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.708 0 0);
-  --sidebar: oklch(0.205 0 0);
+  --chart-1: oklch(0.922 0 0);
+  --chart-2: oklch(0.72 0.15 162);
+  --chart-3: oklch(0.70 0.15 250);
+  --chart-4: oklch(0.80 0.15 80);
+  --chart-5: oklch(0.68 0 0);
+  --sidebar: oklch(0.165 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-primary: oklch(0.922 0 0);
+  --sidebar-primary-foreground: oklch(0.185 0 0);
+  --sidebar-accent: oklch(0.245 0 0);
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
 }
 
-/* CMS-only surface. This entry imports the shared token layer, then scopes all
- * operator presentation to .admin-shell so storefront work cannot inherit it. */
-
-
+/* CMS-only surface. Scoped to .admin-shell so storefront and /hello login keep
+ * their own contracts untouched. Zero gradients, quiet 1px borders, shadow-none. */
 .admin-shell {
-  --background: oklch(0.982 0.004 255);
-  --foreground: oklch(0.18 0.025 255);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.18 0.025 255);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.18 0.025 255);
-  --primary: var(--admin-accent);
-  --primary-foreground: #fff;
-  --secondary: oklch(0.965 0.006 255);
-  --secondary-foreground: oklch(0.25 0.025 255);
-  --muted: oklch(0.965 0.006 255);
-  --muted-foreground: oklch(0.52 0.025 255);
-  --accent: oklch(0.96 0.009 255);
-  --accent-foreground: oklch(0.22 0.025 255);
-  --border: oklch(0.91 0.009 255);
-  --input: oklch(0.89 0.012 255);
-  --ring: oklch(0.58 0.12 255);
-  --radius: 0.375rem;
-  --sidebar: oklch(0.985 0.003 255);
-  --sidebar-foreground: oklch(0.19 0.024 255);
-  --sidebar-accent: oklch(0.95 0.008 255);
-  --sidebar-accent-foreground: oklch(0.19 0.024 255);
-  --sidebar-border: oklch(0.91 0.009 255);
-  background:
-    radial-gradient(circle at 82% -10%, color-mix(in srgb, var(--admin-accent) 5%, transparent) 0, transparent 28rem),
-    #f6f7f9;
+  background-color: var(--background);
+  color: var(--foreground);
   font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
-.admin-shell .btn-blue { background-color: var(--admin-accent); color: #fff; }
-.admin-shell .btn-blue:hover { background-color: color-mix(in srgb, var(--admin-accent) 86%, #000); }
 .admin-shell .admin-main { scrollbar-gutter: stable; }
 .admin-shell :where(button, a, input, textarea, select) { -webkit-tap-highlight-color: transparent; }
 .admin-shell :where(button, a, input, textarea, select):focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--admin-accent) 64%, white);
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 /* Both draw their focus on the surrounding frame (InputGroup ring, command box). */
 .admin-shell :where([data-slot="command-input"], [data-slot="input-group-control"]):focus-visible { outline: none; }
-.admin-shell [data-slot="sidebar-container"] { border-color: rgba(226, 232, 240, 0.82); box-shadow: 1px 0 0 rgba(15, 23, 42, 0.015); }
+.admin-shell [data-slot="sidebar-container"] { border-color: var(--sidebar-border); box-shadow: none; }
 .admin-shell [data-slot="sidebar-menu-button"] { letter-spacing: -0.01em; }
 
 /* Navigation is deliberately immediate: this is an operator tool, not a
@@ -261,14 +225,14 @@
   .admin-bottom-nav, .admin-bottom-nav *
 ) { animation: none !important; transition: none !important; }
 
-/* A shadcn Card (base-nova) draws no outline of its own; the hand-built
-   sections here do. One 1px frame for both, so every panel reads the same. */
+/* One quiet Volum hairline frame for Cards and hand-built panels: 1px solid border,
+ * 8px radius, shadow-none across Light and Dark modes. */
 .admin-shell [data-slot="card"],
 .admin-shell section.bg-white,
 .admin-shell article.bg-white {
-  border: 1px solid rgba(203, 213, 225, 0.75);
-  border-radius: var(--radius-xl);
-  box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.03), 0 1px 2px -1px rgba(15, 23, 42, 0.02);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: none;
 }
 .admin-shell .admin-main *::-webkit-scrollbar {
   width: 6px;
@@ -278,50 +242,75 @@
   background: transparent;
 }
 .admin-shell .admin-main *::-webkit-scrollbar-thumb {
-  background: rgba(203, 213, 225, 0.8);
+  background: color-mix(in oklch, var(--muted-foreground) 32%, transparent);
   border-radius: 9999px;
 }
 .admin-shell .admin-main *::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.9);
+  background: color-mix(in oklch, var(--muted-foreground) 52%, transparent);
 }
-.admin-shell [data-slot="card-header"] { border-color: rgba(226, 232, 240, 0.82); }
+.admin-shell [data-slot="card-header"] { border-color: var(--border); }
 .admin-shell section.relative > [aria-hidden="true"].absolute { display: none; }
-.admin-shell .admin-main :where(h2, h3) { letter-spacing: -0.025em; }
+.admin-shell .admin-main :where(h2, h3) { letter-spacing: -0.02em; }
 /* An InputGroup (combobox, search with addon) draws its own frame; the input
    inside it is borderless on purpose and must not get a second frame here. */
 .admin-shell .admin-main :where(input:not([type="checkbox"]):not([type="radio"]):not([data-slot="input-group-control"]), select, textarea, [data-slot="input-group"], [data-slot="select-trigger"]) {
-  border-color: #dbe1e8;
-  background-color: #fff;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.025);
+  border-color: var(--input);
+  background-color: var(--card);
+  color: var(--foreground);
+  box-shadow: none;
+}
+.dark .admin-shell .admin-main :where(input:not([type="checkbox"]):not([type="radio"]):not([data-slot="input-group-control"]), select, textarea, [data-slot="input-group"], [data-slot="select-trigger"]) {
+  background-color: color-mix(in oklch, var(--card) 92%, var(--foreground) 4%);
 }
 .admin-shell .admin-main :where(input:not([type="checkbox"]):not([type="radio"]):not([data-slot="input-group-control"]), select, textarea):focus,
 .admin-shell .admin-main [data-slot="input-group"]:focus-within {
-  border-color: color-mix(in srgb, var(--admin-accent) 48%, #cbd5e1);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--admin-accent) 10%, transparent);
+  border-color: var(--ring);
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--ring) 25%, transparent);
 }
 .admin-shell .admin-main :where(table) { font-variant-numeric: tabular-nums; }
-.admin-shell .admin-main :where(thead), .admin-shell .admin-main :where(tbody tr:hover) { background: #f8fafc; }
-.admin-shell .admin-main :where(th) { color: #64748b; font-size: 0.75rem; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; }
+.admin-shell .admin-main :where(thead) { background: color-mix(in oklch, var(--muted) 65%, transparent); }
+.admin-shell .admin-main :where(tbody tr:hover) { background: color-mix(in oklch, var(--muted) 55%, transparent); }
+.admin-shell .admin-main :where(th) { color: var(--muted-foreground); font-size: 0.75rem; font-weight: 500; letter-spacing: 0.03em; text-transform: uppercase; }
 .admin-shell .admin-main :where(tbody tr) { transition: background-color 120ms ease; }
 .admin-shell .admin-main :where([role="alert"]) { border-radius: var(--radius-lg); }
-.admin-shell .admin-main :where(.animate-pulse) { background-image: linear-gradient(90deg, #f1f5f9, #f8fafc, #f1f5f9); }
+.admin-shell .admin-main :where(.animate-pulse) { background-color: var(--muted); }
 .admin-shell .animate-pulse { animation: none; }
 .admin-shell [data-slot='select-content'] { animation: none !important; transition: none !important; }
+
+/* Dark-mode safety shim for secondary admin pages that still emit legacy
+ * light-only slate/white utility classes without explicit `dark:*` variants.
+ * Core pages and shell components use semantic tokens directly. */
+.dark .admin-shell .bg-white:not([class*="dark:bg-"]) { background-color: var(--card); }
+.dark .admin-shell .bg-slate-50:not([class*="dark:bg-"]) { background-color: var(--muted); }
+.dark .admin-shell .bg-slate-50\/70:not([class*="dark:bg-"]),
+.dark .admin-shell .bg-slate-50\/60:not([class*="dark:bg-"]),
+.dark .admin-shell .bg-slate-50\/50:not([class*="dark:bg-"]) { background-color: color-mix(in oklch, var(--muted) 65%, transparent); }
+.dark .admin-shell .bg-slate-100:not([class*="dark:bg-"]),
+.dark .admin-shell .bg-slate-100\/80:not([class*="dark:bg-"]) { background-color: var(--accent); }
+.dark .admin-shell :is(.text-slate-950, .text-slate-900):not([class*="dark:text-"]) { color: var(--foreground); }
+.dark .admin-shell :is(.text-slate-800, .text-slate-700):not([class*="dark:text-"]) { color: color-mix(in oklch, var(--foreground) 88%, transparent); }
+.dark .admin-shell :is(.text-slate-600, .text-slate-500, .text-slate-400):not([class*="dark:text-"]) { color: var(--muted-foreground); }
+.dark .admin-shell :is(.border-slate-200, .border-slate-200\/80, .border-slate-100, .border-slate-300):not([class*="dark:border-"]) { border-color: var(--border); }
+.dark .admin-shell :is(.divide-slate-200, .divide-slate-100) > :not(:last-child) { border-color: var(--border); }
+.dark .admin-shell .hover\:bg-slate-50:not([class*="dark:hover:bg-"]):hover,
+.dark .admin-shell .hover\:bg-slate-100:not([class*="dark:hover:bg-"]):hover { background-color: var(--accent); }
+.dark .admin-shell .hover\:text-slate-900:not([class*="dark:hover:text-"]):hover,
+.dark .admin-shell .hover\:text-slate-950:not([class*="dark:hover:text-"]):hover { color: var(--foreground); }
 
 @media (max-width: 1023px) {
   .admin-shell input, .admin-shell select, .admin-shell textarea { font-size: 1rem !important; line-height: 1.5rem; }
 }
 
 @media (max-width: 767px) {
-  .admin-shell { background: #f5f6f8; }
-  .admin-shell .admin-topbar { padding-top: env(safe-area-inset-top); height: calc(60px + env(safe-area-inset-top)); }
+  .admin-shell { background-color: var(--background); }
+  .admin-shell .admin-topbar { padding-top: env(safe-area-inset-top); height: calc(56px + env(safe-area-inset-top)); }
   .admin-shell .admin-main { scroll-padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
   .admin-shell .admin-main .space-y-6 > :not(:last-child), .admin-shell .admin-main .space-y-5 > :not(:last-child) { margin-bottom: 1rem; }
   .admin-shell .admin-main :where(section, article, form, fieldset).p-5,
   .admin-shell .admin-main :where(section, article, form, fieldset).p-6,
   .admin-shell .admin-main [data-slot="card-content"].p-5,
   .admin-shell .admin-main [data-slot="card-header"].p-5 { padding: 1rem; }
-  .admin-shell [data-slot="card"], .admin-shell section.bg-white, .admin-shell article.bg-white { border-radius: var(--radius-xl); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.035); }
+  .admin-shell [data-slot="card"], .admin-shell section.bg-white, .admin-shell article.bg-white { border-radius: var(--radius-lg); box-shadow: none; }
   .admin-shell .admin-main :where(input:not([type="checkbox"]):not([type="radio"]):not([data-slot="input-group-control"]), select, textarea, [data-slot="input-group"]) { min-height: 3rem; }
   .admin-shell .admin-main [data-slot="input-group-control"] { align-self: stretch; }
   /* A Base UI select trigger is a <button>, so it took the 2.75rem button floor

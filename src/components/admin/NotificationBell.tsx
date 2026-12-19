@@ -236,7 +236,7 @@ export function NotificationBell() {
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className={`${TOPBAR_ICON_BUTTON} data-[state=open]:bg-slate-100 data-[state=open]:text-slate-900`}
+          className={`${TOPBAR_ICON_BUTTON} data-[state=open]:bg-accent data-[state=open]:text-foreground`}
           aria-label={
             unread > 0 ? `Notifikasi, ${unread} belum dibaca` : "Notifikasi"
           }
@@ -253,14 +253,14 @@ export function NotificationBell() {
         align="end"
         className="w-[min(22rem,calc(100vw-1.5rem))] p-0"
       >
-        <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2.5">
-          <p className="text-xs font-semibold text-slate-900">Notifikasi</p>
+        <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
+          <p className="text-xs font-semibold text-foreground">Notifikasi</p>
           <div className="flex items-center gap-1">
             {unread > 0 && (
               <button
                 type="button"
                 onClick={markAllRead}
-                className="rounded-lg px-2 py-1 text-xs font-semibold text-blue-600 transition hover:bg-blue-50"
+                className="rounded-md px-2 py-1 text-xs font-medium text-foreground transition hover:bg-accent"
               >
                 Tandai semua dibaca
               </button>
@@ -271,7 +271,7 @@ export function NotificationBell() {
               aria-pressed={muted}
               title={muted ? "Bunyikan notifikasi" : "Bisukan notifikasi"}
               aria-label={muted ? "Bunyikan notifikasi" : "Bisukan notifikasi"}
-              className="grid size-7 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+              className="grid size-7 place-items-center rounded-md text-muted-foreground transition hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               {muted ? (
                 <VolumeX className="size-4" aria-hidden="true" />
@@ -283,15 +283,15 @@ export function NotificationBell() {
         </div>
         <div className="max-h-[min(26rem,60vh)] overflow-y-auto overscroll-contain">
           {loading && items.length === 0 && (
-            <p className="px-3 py-6 text-center text-xs text-slate-500">Memuat…</p>
+            <p className="px-3 py-6 text-center text-xs text-muted-foreground">Memuat…</p>
           )}
           {!loading && failed && items.length === 0 && (
-            <p className="px-3 py-6 text-center text-xs text-slate-500">
+            <p className="px-3 py-6 text-center text-xs text-muted-foreground">
               Notifikasi gagal dimuat. Coba buka lagi sebentar.
             </p>
           )}
           {!loading && !failed && items.length === 0 && (
-            <p className="px-3 py-6 text-center text-xs text-slate-500">
+            <p className="px-3 py-6 text-center text-xs text-muted-foreground">
               Belum ada order, lead, atau pembayaran baru.
             </p>
           )}
@@ -302,26 +302,24 @@ export function NotificationBell() {
                 key={item.id}
                 type="button"
                 onClick={() => openItem(item)}
-                className={`flex w-full items-start gap-2.5 border-b border-slate-100 px-3 py-2.5 text-left transition last:border-b-0 hover:bg-slate-50 ${
-                  item.unread ? "bg-blue-50/40" : ""
+                className={`flex w-full items-start gap-2.5 border-b border-border px-3 py-2.5 text-left transition last:border-b-0 hover:bg-accent/60 ${
+                  item.unread ? "bg-muted/60" : ""
                 }`}
               >
-                <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600">
-                  <Icon className="size-3.5" aria-hidden="true" />
-                </span>
+                <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
-                    <span className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-900">
+                    <span className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground">
                       {item.title}
                     </span>
                     {item.unread && (
-                      <span className="size-1.5 shrink-0 rounded-full bg-blue-600" aria-hidden="true" />
+                      <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
                     )}
                   </span>
-                  <span className="mt-0.5 block truncate text-xs text-slate-600">
+                  <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                     {item.body}
                   </span>
-                  <span className="mt-0.5 block text-xs font-medium text-slate-400">
+                  <span className="mt-0.5 block text-xs text-muted-foreground/80">
                     {relativeTime(item.created_at)}
                   </span>
                 </span>

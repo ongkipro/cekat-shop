@@ -92,7 +92,7 @@ function CalendarMonth({
     <div className="min-w-0 flex-1">
       <div className="mb-2 grid grid-cols-7 text-center">
         {ADMIN_WEEKDAY_NAMES.map((name) => (
-          <span key={name} className="text-xs font-semibold uppercase text-slate-400">
+          <span key={name} className="text-xs font-semibold uppercase text-muted-foreground">
             {name}
           </span>
         ))}
@@ -117,13 +117,13 @@ function CalendarMonth({
               onMouseEnter={() => onHover(date)}
               aria-pressed={isStart || isEnd}
               className={[
-                "mx-auto grid h-8 w-8 place-items-center rounded-lg text-xs tabular-nums transition",
+                "mx-auto grid h-8 w-8 place-items-center rounded-md text-xs tabular-nums transition",
                 disabled
-                  ? "cursor-not-allowed text-slate-300"
-                  : "text-slate-700 hover:bg-slate-100",
-                inRange && !isEndpoint ? "bg-blue-50 text-blue-700" : "",
-                isEndpoint ? "bg-blue-600 font-semibold text-white hover:bg-blue-600" : "",
-                isToday && !isEndpoint ? "font-semibold text-blue-700 ring-1 ring-inset ring-blue-200" : "",
+                  ? "cursor-not-allowed text-muted-foreground/40"
+                  : "text-foreground hover:bg-accent",
+                inRange && !isEndpoint ? "bg-accent text-accent-foreground" : "",
+                isEndpoint ? "bg-primary font-semibold text-primary-foreground hover:bg-primary" : "",
+                isToday && !isEndpoint ? "font-semibold text-foreground ring-1 ring-inset ring-ring" : "",
               ].join(" ")}
             >
               {day}
@@ -255,9 +255,9 @@ export function AdminDateRangeFilter({
           disabled={disabled}
           className={`${FILTER_TRIGGER_CLASS} ${className}`}
         >
-          <CalendarDays className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
+          <CalendarDays className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate">{adminDateSelectionLabel(value)}</span>
-          <ChevronDown className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
+          <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -266,7 +266,7 @@ export function AdminDateRangeFilter({
         className="w-[min(44rem,calc(100vw-2rem))] p-0"
       >
         <div className="grid grid-cols-1 gap-0 sm:grid-cols-[11rem_1fr]">
-          <div className="max-h-56 overflow-y-auto border-b border-slate-200 p-1.5 sm:max-h-none sm:border-b-0 sm:border-r">
+          <div className="max-h-56 overflow-y-auto border-b border-border p-1.5 sm:max-h-none sm:border-b-0 sm:border-r">
             {presets.map((option) => {
               const active = value.filter === option.value;
               return (
@@ -274,8 +274,8 @@ export function AdminDateRangeFilter({
                   key={option.value}
                   type="button"
                   onClick={() => choosePreset(option.value)}
-                  className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition hover:bg-slate-100 ${
-                    active ? "bg-slate-100 font-semibold text-slate-900" : "text-slate-700"
+                  className={`flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs font-medium transition hover:bg-accent ${
+                    active ? "bg-accent font-semibold text-accent-foreground" : "text-foreground/80"
                   }`}
                 >
                   <Check
@@ -293,12 +293,12 @@ export function AdminDateRangeFilter({
               <button
                 type="button"
                 onClick={() => setViewMonth(shiftAdminMonth(viewMonth, -1))}
-                className="grid size-7 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100"
+                className="grid size-7 place-items-center rounded-md text-muted-foreground transition hover:bg-accent hover:text-foreground"
                 aria-label="Bulan sebelumnya"
               >
                 <ChevronLeft className="size-4" aria-hidden="true" />
               </button>
-              <div className="flex flex-1 items-center justify-around gap-2 text-xs font-semibold text-slate-900">
+              <div className="flex flex-1 items-center justify-around gap-2 text-xs font-semibold text-foreground">
                 <span>
                   {ADMIN_MONTH_NAMES[Number(viewMonth.slice(5)) - 1]} {viewMonth.slice(0, 4)}
                 </span>
@@ -310,7 +310,7 @@ export function AdminDateRangeFilter({
                 type="button"
                 onClick={() => canGoNext && setViewMonth(shiftAdminMonth(viewMonth, 1))}
                 disabled={!canGoNext}
-                className="grid size-7 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-30"
+                className="grid size-7 place-items-center rounded-md text-muted-foreground transition hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
                 aria-label="Bulan berikutnya"
               >
                 <ChevronRight className="size-4" aria-hidden="true" />
@@ -325,13 +325,13 @@ export function AdminDateRangeFilter({
               </div>
             </div>
 
-            <div className="mt-3 flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="mt-3 flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2 text-xs">
-                <span className="min-w-0 rounded-lg border border-slate-200 px-2.5 py-1.5 font-medium text-slate-900">
+                <span className="min-w-0 rounded-md border border-border bg-muted/50 px-2.5 py-1.5 font-medium text-foreground">
                   {formatBoxDate(draftStart)}
                 </span>
-                <span className="text-slate-400">–</span>
-                <span className="min-w-0 rounded-lg border border-slate-200 px-2.5 py-1.5 font-medium text-slate-900">
+                <span className="text-muted-foreground">–</span>
+                <span className="min-w-0 rounded-md border border-border bg-muted/50 px-2.5 py-1.5 font-medium text-foreground">
                   {formatBoxDate(draftEnd)}
                 </span>
               </div>
@@ -355,7 +355,7 @@ export function AdminDateRangeFilter({
               </div>
             </div>
             <p
-              className={`mt-2 text-xs ${draft.ok || !draftStart || !draftEnd ? "text-slate-500" : "text-red-600"}`}
+              className={`mt-2 text-xs ${draft.ok || !draftStart || !draftEnd ? "text-muted-foreground" : "text-destructive"}`}
               role={draft.ok ? undefined : "alert"}
             >
               {!draftStart || !draftEnd

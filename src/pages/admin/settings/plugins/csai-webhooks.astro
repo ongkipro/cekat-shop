@@ -1,0 +1,26 @@
+---
+import AdminLayout from '../../../../layouts/AdminLayout.astro';
+import AdminPageHeader from '../../../../components/admin/AdminPageHeader.astro';
+import { CsaiWebhooksSettings } from '../../../../components/admin/CsaiWebhooksSettings';
+import { getRuntimeEnv } from '../../../../lib/env';
+import { pluginContext } from '../../../../plugins/registry';
+export const prerender = false;
+
+// Csai Outbound Webhooks settings (PRD A50, REQ-295, ADR-028).
+// Reachable only while the plugin is active; otherwise redirect to plugin manager.
+const db = getRuntimeEnv(Astro.locals)?.OMS_DB as D1Database | undefined;
+const active = db ? Boolean(await pluginContext(db, getRuntimeEnv(Astro.locals), 'csai-webhooks')) : false;
+if (!active) return Astro.redirect('/admin/settings/plugins');
+---
+
+<AdminLayout title="Csai Outbound Webhooks" activeMenu="settings">
+  <div class="flex min-w-0 flex-col gap-5">
+    <AdminPageHeader
+      title="Csai Outbound Webhooks"
+      description="Kirim event order, abandoned lead, pembayaran, pengiriman, pembatalan, dan perubahan CS closing bertanda tangan HMAC-SHA256 ke Csai."
+      backHref="/admin/settings/plugins"
+      backLabel="Plugin"
+    />
+    <CsaiWebhooksSettings client:load />
+  </div>
+</AdminLayout>

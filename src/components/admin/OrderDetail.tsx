@@ -195,13 +195,13 @@ type ShippingRate = {
 const shippingLabels = SHIPPING_STATUS_LABELS;
 
 const shippingStatusBadges: Record<string, string> = {
-  abandoned: "bg-rose-50 text-rose-900 border-rose-200",
-  pending: "bg-amber-50 text-amber-900 border-amber-200",
-  processing: "bg-sky-50 text-sky-900 border-sky-200",
-  shipped: "bg-blue-50 text-blue-900 border-blue-200",
-  delivered: "bg-emerald-50 text-emerald-900 border-emerald-200",
-  returned: "bg-rose-100 text-rose-950 border-rose-300",
-  cancelled: "bg-slate-100 text-slate-700 border-slate-200",
+  abandoned: "border-rose-500/30 bg-rose-500/15 text-rose-700 dark:text-rose-400",
+  pending: "border-amber-500/30 bg-amber-500/15 text-amber-800 dark:text-amber-300",
+  processing: "border-sky-500/30 bg-sky-500/15 text-sky-700 dark:text-sky-300",
+  shipped: "border-blue-500/30 bg-blue-500/15 text-blue-700 dark:text-blue-300",
+  delivered: "border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+  returned: "border-rose-500/40 bg-rose-500/20 text-rose-800 dark:text-rose-300",
+  cancelled: "border-border bg-muted text-muted-foreground",
 };
 
 const shippingStatusDots: Record<string, string> = {
@@ -1255,15 +1255,15 @@ export function OrderDetail({
   if (loading) {
     return (
       <div className="space-y-6">
-        <div className="h-24 animate-pulse rounded-xl bg-slate-200/70" />
+        <div className="h-24 animate-pulse rounded-lg bg-muted" />
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <div className="lg:col-span-2 space-y-6">
-            <div className="h-48 animate-pulse rounded-xl bg-slate-200/70" />
-            <div className="h-64 animate-pulse rounded-xl bg-slate-200/70" />
+          <div className="space-y-6 lg:col-span-2">
+            <div className="h-48 animate-pulse rounded-lg bg-muted" />
+            <div className="h-64 animate-pulse rounded-lg bg-muted" />
           </div>
           <div className="space-y-6">
-            <div className="h-40 animate-pulse rounded-xl bg-slate-200/70" />
-            <div className="h-64 animate-pulse rounded-xl bg-slate-200/70" />
+            <div className="h-40 animate-pulse rounded-lg bg-muted" />
+            <div className="h-64 animate-pulse rounded-lg bg-muted" />
           </div>
         </div>
       </div>
@@ -1272,10 +1272,10 @@ export function OrderDetail({
 
   if (error || !order) {
     return (
-      <section className="rounded-xl border border-rose-200 bg-white p-8 text-center shadow-sm max-w-xl mx-auto my-12" role="alert">
-        <ShieldAlert className="size-12 text-rose-500 mx-auto mb-3" />
-        <h2 className="text-xl font-semibold text-slate-950">Detail Order Tidak Ditemukan</h2>
-        <p className="mt-2 text-xs font-semibold text-slate-600">{error || "Sistem tidak dapat menemukan record invoice ini."}</p>
+      <section className="mx-auto my-12 max-w-xl rounded-lg border border-destructive/30 bg-card p-8 text-center" role="alert">
+        <ShieldAlert className="mx-auto mb-3 size-10 text-destructive" />
+        <h2 className="text-xl font-semibold text-foreground">Detail Order Tidak Ditemukan</h2>
+        <p className="mt-2 text-xs text-muted-foreground">{error || "Sistem tidak dapat menemukan record invoice ini."}</p>
         <a href="/admin/orders" className={buttonVariants({ className: "mt-6" })}>
           <ArrowLeft className="size-4" />
           Kembali ke Daftar Order
@@ -1288,12 +1288,12 @@ export function OrderDetail({
   const waNumber = safePhone.replace(/\D/g, "").replace(/^0/, "62");
   const riskValue = String(order.receiver_risk_label || "").toUpperCase();
   const risk = riskValue.includes("HIGH")
-    ? { label: "Risiko tinggi", style: "bg-rose-50 text-rose-800 border-rose-200", dot: "bg-rose-500" }
+    ? { label: "Risiko tinggi", style: "border-rose-500/30 bg-rose-500/15 text-rose-700 dark:text-rose-400", dot: "bg-rose-500" }
     : riskValue.includes("MEDIUM")
-    ? { label: "Risiko sedang", style: "bg-amber-50 text-amber-900 border-amber-200", dot: "bg-amber-500" }
+    ? { label: "Risiko sedang", style: "border-amber-500/30 bg-amber-500/15 text-amber-800 dark:text-amber-300", dot: "bg-amber-500" }
     : riskValue.includes("LOW")
-    ? { label: "Risiko rendah", style: "bg-emerald-50 text-emerald-800 border-emerald-200", dot: "bg-emerald-500" }
-    : { label: "Belum dinilai", style: "bg-slate-50 text-slate-700 border-slate-200", dot: "bg-slate-400" };
+    ? { label: "Risiko rendah", style: "border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400", dot: "bg-emerald-500" }
+    : { label: "Belum dinilai", style: "border-border bg-muted text-muted-foreground", dot: "bg-muted-foreground" };
 
   const paymentStatus = String(order.payment_status || "unpaid").toLowerCase();
   const paymentPaid = ["paid", "settled", "success"].includes(paymentStatus);
@@ -1309,12 +1309,12 @@ export function OrderDetail({
         : "bg-amber-500";
 
   const paymentStatusStyle = paymentPaid
-    ? "bg-emerald-50 text-emerald-900 border-emerald-200"
+    ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
     : paymentFailed
-      ? "bg-rose-50 text-rose-900 border-rose-200"
+      ? "border-rose-500/30 bg-rose-500/15 text-rose-700 dark:text-rose-400"
       : paymentRefunded
-        ? "bg-purple-50 text-purple-900 border-purple-200"
-        : "bg-amber-50 text-amber-900 border-amber-200";
+        ? "border-purple-500/30 bg-purple-500/15 text-purple-700 dark:text-purple-300"
+        : "border-amber-500/30 bg-amber-500/15 text-amber-800 dark:text-amber-300";
 
   const paymentReady =
     order.payment_method === "cod" ||
@@ -1368,11 +1368,11 @@ export function OrderDetail({
         submit={submitPush}
       />
       {/* Top Navigation & Action Header */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+      <section className="rounded-lg border border-border bg-card p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
           <a
             href="/admin/orders"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 transition-colors hover:text-slate-950"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             <ArrowLeft className="size-4" aria-hidden="true" />
             <span>Kembali ke daftar order</span>
@@ -1400,8 +1400,8 @@ export function OrderDetail({
                 <span className={`size-1.5 shrink-0 rounded-full ${paymentDotColor}`} aria-hidden="true" />
                 {paymentLabels[paymentStatus] || order.payment_status}
               </Badge>
-              <Badge variant="outline" className={`gap-1.5 text-xs font-medium ${shippingStatusBadges[order.shipping_status] || "bg-slate-100 text-slate-800"}`}>
-                <span className={`size-1.5 shrink-0 rounded-full ${shippingStatusDots[order.shipping_status] || "bg-slate-400"}`} aria-hidden="true" />
+              <Badge variant="outline" className={`gap-1.5 text-xs font-medium ${shippingStatusBadges[order.shipping_status] || "bg-muted text-muted-foreground"}`}>
+                <span className={`size-1.5 shrink-0 rounded-full ${shippingStatusDots[order.shipping_status] || "bg-muted-foreground"}`} aria-hidden="true" />
                 {shippingLabels[order.shipping_status] || order.shipping_status}
               </Badge>
               <Badge variant="outline" className={`gap-1.5 text-xs font-medium ${risk.style}`}>
@@ -1410,7 +1410,7 @@ export function OrderDetail({
               </Badge>
               <TrafficSourceBadge adClickIds={order.ad_click_ids} />
               {order.source_page_path && (
-                <Badge variant="outline" className="max-w-full gap-1.5 truncate border-violet-200 bg-violet-50 text-xs font-medium text-violet-700" title={order.source_page_path}>
+                <Badge variant="outline" className="max-w-full gap-1.5 truncate border-violet-500/30 bg-violet-500/15 text-xs font-medium text-violet-700 dark:text-violet-300" title={order.source_page_path}>
                   <span className="size-1.5 shrink-0 rounded-full bg-current opacity-80" aria-hidden="true" />
                   {order.source_page_path}
                 </Badge>
@@ -1418,7 +1418,7 @@ export function OrderDetail({
             </div>
 
             <div className="mt-2 flex items-center gap-3">
-              <h2 className="font-mono text-xl font-semibold tracking-tight text-slate-950 md:text-2xl">
+              <h2 className="font-mono text-xl font-semibold tracking-tight text-foreground md:text-2xl">
                 {order.order_number}
               </h2>
               <button
@@ -1430,11 +1430,11 @@ export function OrderDetail({
                     "Nomor order",
                   )
                 }
-                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-2 py-1 rounded-md transition-colors"
+                className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                 title="Salin nomor order"
               >
                 {copiedTarget === "invoice" ? (
-                  <Check className="size-3.5 text-emerald-600" />
+                  <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
                 ) : (
                   <Copy className="size-3.5" />
                 )}
@@ -1442,14 +1442,14 @@ export function OrderDetail({
               </button>
             </div>
 
-            <p className="mt-1 text-xs text-slate-500">
-              Dibuat pada {formatDate(order.created_at)} · ID Internal <span className="font-mono font-semibold">{order.id}</span>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Dibuat pada {formatDate(order.created_at)} · ID Internal <span className="font-mono font-semibold text-foreground">{order.id}</span>
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
             <div className="flex items-center gap-2">
-              <span className="text-sm text-slate-600">Status</span>
+              <span className="text-sm text-muted-foreground">Status</span>
               <div className="w-52">
                 <FilterSelect
                   id="order-shipping-status"
@@ -1468,7 +1468,7 @@ export function OrderDetail({
                 href={`https://wa.me/${waNumber}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-9.5 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700 transition-colors"
+                className={buttonVariants({ variant: "waDone" })}
               >
                 <Phone className="size-3.5" />
                 <span>Chat WhatsApp</span>
@@ -1478,9 +1478,9 @@ export function OrderDetail({
         </div>
 
         {notice && (
-          <div className="mt-3 rounded-xl bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-700 flex items-center justify-between">
+          <div className="mt-3 flex items-center justify-between rounded-md bg-muted px-3.5 py-2 text-xs font-medium text-foreground">
             <span>{notice}</span>
-            {saving && <RefreshCw className="size-3.5 animate-spin text-slate-500" />}
+            {saving && <RefreshCw className="size-3.5 animate-spin text-muted-foreground" />}
           </div>
         )}
       </section>
@@ -1488,30 +1488,30 @@ export function OrderDetail({
       {/* Main Grid: Left Column (Details) + Right Column (Summary & Actions) */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Left Column: Customer, Address & Products */}
-        <div className="lg:col-span-2 space-y-6">
+        <div className="space-y-6 lg:col-span-2">
           {/* Customer & Address Card */}
-          <Card className="rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <CardHeader className="border-b border-slate-100 bg-slate-50/50 p-4 sm:px-6">
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <MapPin className="size-4 text-slate-600" />
-                <span>Pembeli & alamat</span>
+          <Card className="gap-0 overflow-hidden py-0">
+            <CardHeader className="border-b border-border bg-muted/40 p-4 sm:px-6">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <MapPin className="size-4 text-muted-foreground" />
+                <span>Pembeli &amp; alamat</span>
               </CardTitle>
             </CardHeader>
-            <CardContent className="p-5 sm:p-6 space-y-5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <CardContent className="space-y-5 p-5 sm:p-6">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <span className="block text-xs text-slate-500">Nama Lengkap</span>
-                  <p className="mt-1 text-base font-semibold text-slate-950">{order.customer_name || "—"}</p>
+                  <span className="block text-xs text-muted-foreground">Nama Lengkap</span>
+                  <p className="mt-1 text-base font-semibold text-foreground">{order.customer_name || "—"}</p>
                 </div>
                 <div>
-                  <span className="block text-xs text-slate-500">Nomor HP / WhatsApp</span>
-                  <p className="mt-1 font-mono text-sm font-semibold text-slate-950">{safePhone || "—"}</p>
+                  <span className="block text-xs text-muted-foreground">Nomor HP / WhatsApp</span>
+                  <p className="mt-1 font-mono text-sm font-semibold text-foreground">{safePhone || "—"}</p>
                 </div>
               </div>
 
-              <div className="border-t border-slate-100 pt-4">
+              <div className="border-t border-border pt-4">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="block text-xs text-slate-500">
+                  <span className="block text-xs text-muted-foreground">
                     Alamat Jalan
                   </span>
                   <button
@@ -1524,27 +1524,27 @@ export function OrderDetail({
                         "Alamat pelanggan",
                       )
                     }
-                    className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                     title="Salin alamat lengkap pelanggan"
                   >
                     {copiedTarget === "address" ? (
-                      <Check className="size-3.5 text-emerald-600" />
+                      <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
                     ) : (
                       <Copy className="size-3.5" />
                     )}
                     {copiedTarget === "address" ? "Tersalin" : "Salin alamat"}
                   </button>
                 </div>
-                <p className="mt-1 text-sm font-semibold text-slate-800 leading-relaxed">
+                <p className="mt-1 text-sm font-semibold leading-relaxed text-foreground">
                   {order.address || "Alamat jalan belum diisi"}
                 </p>
-                <p className="mt-1 text-xs text-slate-500 font-medium">
+                <p className="mt-1 text-xs font-medium text-muted-foreground">
                   {[order.district, order.city, order.province].filter(Boolean).join(", ")} {order.postal_code || ""}
                 </p>
                 {order.destination_area_id && (
-                  <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-mono text-slate-500 bg-slate-100 px-2.5 py-1 rounded-md">
+                  <p className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 font-mono text-xs text-muted-foreground">
                     <span>ID Area Mengantar:</span>
-                    <strong className="font-semibold text-slate-800">{order.destination_area_id}</strong>
+                    <strong className="font-semibold text-foreground">{order.destination_area_id}</strong>
                   </p>
                 )}
               </div>
@@ -1552,40 +1552,40 @@ export function OrderDetail({
           </Card>
 
           {/* Ordered Products Card */}
-          <Card className="rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <CardHeader className="border-b border-slate-100 bg-slate-50/50 p-4 sm:px-6 flex flex-row items-center justify-between">
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <Package className="size-4 text-slate-600" />
+          <Card className="gap-0 overflow-hidden py-0">
+            <CardHeader className="flex flex-row items-center justify-between border-b border-border bg-muted/40 p-4 sm:px-6">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Package className="size-4 text-muted-foreground" />
                 <span>Produk</span>
               </CardTitle>
-              <span className="rounded-full bg-slate-200/70 px-2 py-0.5 text-xs font-semibold text-slate-700">
+              <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold tabular-nums text-muted-foreground">
                 {items.length} item
               </span>
             </CardHeader>
-            <CardContent className="p-0 divide-y divide-slate-100">
+            <CardContent className="divide-y divide-border p-0">
               {items.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-500 font-semibold">
+                <div className="p-6 text-center text-xs font-medium text-muted-foreground">
                   Rincian item produk belum tersedia.
                 </div>
               ) : (
                 items.map((item, index) => {
                   const itemWeight = weight.items[index];
                   return (
-                  <div key={item.id} className="p-4 sm:p-5 flex items-center justify-between gap-4 hover:bg-slate-50/50 transition-colors">
+                  <div key={item.id} className="flex items-center justify-between gap-4 p-4 transition-colors hover:bg-muted/30 sm:p-5">
                     <div className="min-w-0">
-                      <h3 className="font-semibold text-sm text-slate-950 truncate">
+                      <h3 className="truncate text-sm font-semibold text-foreground">
                         {item.product_title || "Produk"}
                       </h3>
-                      <p className="mt-0.5 text-xs text-slate-500 font-medium">
+                      <p className="mt-0.5 text-xs font-medium text-muted-foreground">
                         {item.variant_title || "Standard"}
                         {item.variant_sku ? ` · SKU: ${item.variant_sku}` : ""}
                       </p>
-                      <p className="mt-0.5 text-xs text-slate-500">
+                      <p className="mt-0.5 text-xs text-muted-foreground">
                         Berat:{" "}
                         {itemWeight?.unit != null && itemWeight.line != null ? (
                           <>
                             {item.quantity > 1 ? `${item.quantity} x ${formatGrams(itemWeight.unit)} = ` : ""}
-                            <span className="font-semibold text-slate-700">
+                            <span className="font-semibold text-foreground">
                               {formatWeight(itemWeight.line)}
                             </span>
                             {` · ${itemWeight.recorded ? RECORDED_WEIGHT_LABEL : CURRENT_WEIGHT_LABEL}`}
@@ -1595,11 +1595,11 @@ export function OrderDetail({
                         )}
                       </p>
                     </div>
-                    <div className="text-right shrink-0">
-                      <p className="font-semibold text-sm text-slate-950">
+                    <div className="shrink-0 text-right">
+                      <p className="text-sm font-semibold tabular-nums text-foreground">
                         {currency(item.unit_price * item.quantity)}
                       </p>
-                      <p className="mt-0.5 text-xs font-semibold text-slate-500">
+                      <p className="mt-0.5 text-xs font-medium tabular-nums text-muted-foreground">
                         {item.quantity} x {currency(item.unit_price)}
                       </p>
                     </div>
@@ -1608,14 +1608,14 @@ export function OrderDetail({
                 })
               )}
               {items.length > 0 && (
-                <div className="p-4 sm:px-5 bg-slate-50/50">
+                <div className="bg-muted/40 p-4 sm:px-5">
                   <p className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
-                    <span className="font-medium text-slate-600">Total berat</span>
-                    <span className="font-semibold text-slate-950">
+                    <span className="font-medium text-muted-foreground">Total berat</span>
+                    <span className="font-semibold tabular-nums text-foreground">
                       {weight.total != null ? formatWeight(weight.total) : "Tidak diketahui"}
                     </span>
                   </p>
-                  <p className="mt-1 text-xs text-slate-500">
+                  <p className="mt-1 text-xs text-muted-foreground">
                     {weight.recorded
                       ? "Berat saat order, dipakai saat kirim ke Mengantar."
                       : "Berat varian saat ini, dipakai saat kirim ke Mengantar."}
@@ -1626,25 +1626,25 @@ export function OrderDetail({
           </Card>
 
           {/* Mengantar Expedition & Tracking Card */}
-          <Card className="rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <CardHeader className="border-b border-slate-100 bg-slate-50/50 p-4 sm:px-6">
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <Truck className="size-4 text-slate-600" />
+          <Card className="gap-0 overflow-hidden py-0">
+            <CardHeader className="border-b border-border bg-muted/40 p-4 sm:px-6">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Truck className="size-4 text-muted-foreground" />
                 <span>Pengiriman</span>
               </CardTitle>
             </CardHeader>
-            <CardContent className="p-5 sm:p-6 space-y-4">
+            <CardContent className="space-y-4 p-5 sm:p-6">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <span className="block text-xs text-slate-500">Kurir & Layanan</span>
-                  <p className="mt-1 text-sm font-semibold text-slate-900">
+                  <span className="block text-xs text-muted-foreground">Kurir &amp; Layanan</span>
+                  <p className="mt-1 text-sm font-semibold text-foreground">
                     {order.courier_code ? courierServiceLabel(order.courier_code, order.courier_service) : "Belum dipilih"}
                   </p>
                 </div>
                 <div>
-                  <span className="block text-xs text-slate-500">Nomor Resi</span>
+                  <span className="block text-xs text-muted-foreground">Nomor Resi</span>
                   <div className="mt-1 flex items-center gap-2">
-                    <p className={`min-w-0 break-all font-mono text-sm font-semibold ${order.cnote_no ? "text-emerald-700" : "text-amber-700"}`}>
+                    <p className={`min-w-0 break-all font-mono text-sm font-semibold ${order.cnote_no ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"}`}>
                       {order.cnote_no || "Belum diterbitkan"}
                     </p>
                     {order.cnote_no && (
@@ -1657,11 +1657,11 @@ export function OrderDetail({
                             "Nomor resi",
                           )
                         }
-                        className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
                         title="Salin resi"
                       >
                         {copiedTarget === "tracking" ? (
-                          <Check className="size-3.5 text-emerald-600" />
+                          <Check className="size-3.5 text-emerald-600 dark:text-emerald-400" />
                         ) : (
                           <Copy className="size-3.5" />
                         )}
@@ -1671,24 +1671,23 @@ export function OrderDetail({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4 border-t border-slate-100 pt-4">
+              <div className="grid grid-cols-2 gap-4 border-t border-border pt-4">
                 <div>
-                  <span className="block text-xs text-slate-500">Gudang Pengirim</span>
-                  <p className="mt-1 text-xs font-semibold text-slate-800">
+                  <span className="block text-xs text-muted-foreground">Gudang Pengirim</span>
+                  <p className="mt-1 text-xs font-semibold text-foreground">
                     {order.warehouse_name || "Default Warehouse"}
                   </p>
                 </div>
                 <div>
-                  <span className="block text-xs text-slate-500">ID Provider Order</span>
-                  <p className="mt-1 break-all font-mono text-xs font-semibold text-slate-800">
+                  <span className="block text-xs text-muted-foreground">ID Provider Order</span>
+                  <p className="mt-1 break-all font-mono text-xs font-semibold text-foreground">
                     {order.provider_order_id || "—"}
                   </p>
                 </div>
               </div>
 
               {order.provider_dispatch_error && isDispatchOutcomeUnknown(order.provider_dispatch_error) ? (
-                // Audit 2026-10-31 M-1: Mengantar may have created the shipment.
-                <div role="status" className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                <div role="status" className="flex flex-col gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
                   <p className="font-semibold">Hasil push ke Mengantar belum pasti</p>
                   {acceptedShipmentId(order.provider_dispatch_error) ? (
                     <>
@@ -1709,8 +1708,8 @@ export function OrderDetail({
                   )}
                 </div>
               ) : order.provider_dispatch_error ? (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
-                  <p className="font-semibold text-rose-900">Gagal Push ke Mengantar:</p>
+                <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs font-semibold text-destructive">
+                  <p className="font-semibold">Gagal Push ke Mengantar:</p>
                   <p className="mt-0.5 font-normal leading-relaxed">{order.provider_dispatch_error}</p>
                 </div>
               ) : null}
@@ -1738,7 +1737,7 @@ export function OrderDetail({
                   className={buttonVariants({ variant: "outline", className: "mt-2 w-full" })}
                 >
                   <ExternalLink className="mr-1.5 size-3.5" />
-                  Lihat Manajemen Resi & Tracking
+                  Lihat Manajemen Resi &amp; Tracking
                 </a>
               )}
             </CardContent>
@@ -1748,23 +1747,23 @@ export function OrderDetail({
         {/* Right Column: Financials, Risk & CRM */}
         <div className="space-y-6">
           {/* Payment Summary Card */}
-          <Card className="rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <CardHeader className="border-b border-slate-100 bg-slate-50/50 p-4 sm:px-6">
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <CreditCard className="size-4 text-slate-600" />
+          <Card className="gap-0 overflow-hidden py-0">
+            <CardHeader className="border-b border-border bg-muted/40 p-4 sm:px-6">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <CreditCard className="size-4 text-muted-foreground" />
                 <span>Pembayaran</span>
               </CardTitle>
             </CardHeader>
-            <CardContent className="p-5 sm:p-6 space-y-3 text-xs">
-              <div className="flex justify-between items-center">
-                <span className="text-slate-500 font-medium">Metode Pembayaran</span>
-                <span className="font-semibold text-slate-900">
+            <CardContent className="space-y-3 p-5 text-xs sm:p-6">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-muted-foreground">Metode Pembayaran</span>
+                <span className="font-semibold text-foreground">
                   {paymentMethodLabels[order.payment_method] || String(order.payment_method || "COD").toUpperCase()}
                 </span>
               </div>
 
               {order.payment_switched_at && (
-                <p className="rounded-lg bg-slate-50 px-3 py-2 text-slate-600">
+                <p className="rounded-md bg-muted px-3 py-2 text-muted-foreground">
                   Diganti dari {String(order.payment_switched_from || "cod").toUpperCase()} pada {formatDate(order.payment_switched_at)}
                   {order.payment_switched_by ? ` oleh ${order.payment_switched_by}` : ""}.
                 </p>
@@ -1776,7 +1775,7 @@ export function OrderDetail({
                   onSwitched={() => setReloadKey((value) => value + 1)}
                 />
               ) : order.payment_switch?.reason && !isVoidOrder(order) ? (
-                <p className="text-slate-500">Ganti ke transfer/VA tidak tersedia: {order.payment_switch.reason}</p>
+                <p className="text-muted-foreground">Ganti ke transfer/VA tidak tersedia: {order.payment_switch.reason}</p>
               ) : null}
               {order.payment_link && (
                 <Button
@@ -1794,8 +1793,8 @@ export function OrderDetail({
                 </Button>
               )}
 
-              <div className="flex justify-between items-center">
-                <span className="text-slate-500 font-medium">Status Pembayaran</span>
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-muted-foreground">Status Pembayaran</span>
                 <span className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${paymentStatusStyle}`}>
                   <span className={`size-1.5 shrink-0 rounded-full ${paymentDotColor}`} aria-hidden="true" />
                   {paymentLabels[paymentStatus] || order.payment_status}
@@ -1816,31 +1815,31 @@ export function OrderDetail({
                   </Button>
                 )}
 
-              <div className="border-t border-slate-100 pt-3 space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className="text-slate-500 font-medium">Subtotal Produk</span>
-                  <span className="font-semibold text-slate-900">
+              <div className="space-y-2 border-t border-border pt-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium text-muted-foreground">Subtotal Produk</span>
+                  <span className="font-semibold tabular-nums text-foreground">
                     {currency(items.reduce((sum, item) => sum + (item.unit_price * item.quantity), 0))}
                   </span>
                 </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-slate-500 font-medium">Biaya Ongkir</span>
-                  <span className="font-semibold text-slate-900">{currency(order.shipping_cost || 0)}</span>
+                <div className="flex items-center justify-between">
+                  <span className="font-medium text-muted-foreground">Biaya Ongkir</span>
+                  <span className="font-semibold tabular-nums text-foreground">{currency(order.shipping_cost || 0)}</span>
                 </div>
 
                 {order.payment_method === "cod" && (
                   <>
-                    <div className="flex justify-between items-center">
-                      <span className="text-slate-500 font-medium">Biaya COD (3%)</span>
-                      <span className="font-semibold text-slate-900">{currency(order.cod_service_fee || 0)}</span>
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-muted-foreground">Biaya COD (3%)</span>
+                      <span className="font-semibold tabular-nums text-foreground">{currency(order.cod_service_fee || 0)}</span>
                     </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-slate-500 font-medium">PPN 11% (dari Fee COD)</span>
-                      <span className="font-semibold text-slate-900">{currency(order.cod_service_fee_vat || 0)}</span>
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-muted-foreground">PPN 11% (dari Fee COD)</span>
+                      <span className="font-semibold tabular-nums text-foreground">{currency(order.cod_service_fee_vat || 0)}</span>
                     </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-slate-500 font-medium">Penanggung Fee COD</span>
-                      <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${order.cod_fee_bearer === "buyer" ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-800"}`}>
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-muted-foreground">Penanggung Fee COD</span>
+                      <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${order.cod_fee_bearer === "buyer" ? "bg-sky-500/15 text-sky-700 dark:text-sky-300" : "bg-amber-500/15 text-amber-800 dark:text-amber-300"}`}>
                         {order.cod_fee_bearer === "buyer" ? "Pembeli" : "Seller"}
                       </span>
                     </div>
@@ -1848,36 +1847,33 @@ export function OrderDetail({
                 )}
               </div>
 
-              <div className="border-t-2 border-slate-900 pt-3 flex justify-between items-center">
-                <span className="font-semibold text-slate-950 text-sm">Total Tagihan</span>
-                <span className="font-semibold text-emerald-700 text-lg">
+              <div className="flex items-center justify-between border-t border-foreground/20 pt-3">
+                <span className="text-sm font-semibold text-foreground">Total Tagihan</span>
+                <span className="text-lg font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
                   {currency(order.total_amount || 0)}
                 </span>
               </div>
 
-              {/* The QRIS/VA admin fee (Paduka, 2026-11-02). Seller-borne: not
-                  shown as a fee, it only lowers what the store receives.
-                  Buyer-borne: shown, and the store receives the whole order. */}
               {order.payment_method !== "cod" && order.payment && Number(order.payment.admin_fee) > 0 && (() => {
                 const payment = order.payment;
                 const sellers = paymentFeeIsSellers(payment);
                 return (
-                  <div className="space-y-2 rounded-lg bg-slate-50 p-3">
+                  <div className="space-y-2 rounded-md bg-muted/50 p-3">
                     {!sellers && (
                       <>
-                        <div className="flex justify-between items-center gap-3">
-                          <span className="text-slate-500 font-medium">Biaya admin {payment.channel_code} (pembeli)</span>
-                          <span className="font-semibold text-slate-900">{currency(payment.admin_fee)}</span>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="font-medium text-muted-foreground">Biaya admin {payment.channel_code} (pembeli)</span>
+                          <span className="font-semibold tabular-nums text-foreground">{currency(payment.admin_fee)}</span>
                         </div>
-                        <div className="flex justify-between items-center gap-3">
-                          <span className="text-slate-500 font-medium">Ditagih ke pembeli</span>
-                          <span className="font-semibold text-slate-900">{currency(payment.total_amount)}</span>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="font-medium text-muted-foreground">Ditagih ke pembeli</span>
+                          <span className="font-semibold tabular-nums text-foreground">{currency(payment.total_amount)}</span>
                         </div>
                       </>
                     )}
-                    <div className={`flex justify-between items-center gap-3 ${sellers ? "" : "border-t border-slate-200 pt-2"}`}>
-                      <span className="font-semibold text-slate-900">Diterima toko</span>
-                      <span className="font-semibold text-slate-900">
+                    <div className={`flex items-center justify-between gap-3 ${sellers ? "" : "border-t border-border pt-2"}`}>
+                      <span className="font-semibold text-foreground">Diterima toko</span>
+                      <span className="font-semibold tabular-nums text-foreground">
                         {currency(sellers ? Math.max(0, payment.total_amount - payment.admin_fee) : payment.amount)}
                       </span>
                     </div>
@@ -1888,40 +1884,40 @@ export function OrderDetail({
           </Card>
 
           {/* Receiver Risk Card */}
-          <Card className="rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <CardHeader className="border-b border-slate-100 bg-slate-50/50 p-4 sm:px-6">
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <ShieldAlert className="size-4 text-slate-600" />
+          <Card className="gap-0 overflow-hidden py-0">
+            <CardHeader className="border-b border-border bg-muted/40 p-4 sm:px-6">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <ShieldAlert className="size-4 text-muted-foreground" />
                 <span>Riwayat penerima (RTS)</span>
               </CardTitle>
             </CardHeader>
-            <CardContent className="p-5 sm:p-6 space-y-3 text-xs">
+            <CardContent className="space-y-3 p-5 text-xs sm:p-6">
               <div className="flex items-baseline justify-between">
-                <span className="font-mono text-2xl font-semibold text-slate-950">
+                <span className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                   {order.receiver_delivery_rate == null ? "—" : `${order.receiver_delivery_rate}%`}
                 </span>
                 <span className={`rounded-md border px-2 py-0.5 text-xs font-medium ${risk.style}`}>
                   {risk.label}
                 </span>
               </div>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-muted-foreground">
                 {order.receiver_performance?.grade && order.receiver_performance.grade !== "-"
                   ? `Skor Mengantar ${order.receiver_performance.grade} dari seluruh riwayat nomor ini.`
                   : "Paket terkirim dari seluruh riwayat nomor ini."}
               </p>
 
               {order.receiver_performance_unavailable === "not-whitelisted" && !order.receiver_risk_label && (
-                <p role="status" className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+                <p role="status" className="rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300">
                   Akses skor penerima Mengantar belum aktif untuk akun ini. Minta whitelist
                   Receiver Score ke CS Mengantar; order akan dinilai otomatis setelah akses dibuka.
                 </p>
               )}
 
               {deliveryTotals && typeof deliveryTotals === "object" && (
-                <dl className="grid grid-cols-3 gap-2 border-y py-2 text-center">
-                  <div><dt className="text-xs text-slate-500">Terkirim</dt><dd className="font-mono text-base font-semibold text-emerald-700">{deliveryTotals.delivered ?? 0}</dd></div>
-                  <div><dt className="text-xs text-slate-500">RTS</dt><dd className="font-mono text-base font-semibold text-rose-700">{deliveryTotals.rts ?? 0}</dd></div>
-                  <div><dt className="text-xs text-slate-500">Diproses</dt><dd className="font-mono text-base font-semibold text-sky-700">{deliveryTotals.inProgress ?? 0}</dd></div>
+                <dl className="grid grid-cols-3 gap-2 border-y border-border py-2 text-center">
+                  <div><dt className="text-xs text-muted-foreground">Terkirim</dt><dd className="font-mono text-base font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">{deliveryTotals.delivered ?? 0}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">RTS</dt><dd className="font-mono text-base font-semibold tabular-nums text-rose-700 dark:text-rose-400">{deliveryTotals.rts ?? 0}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">Diproses</dt><dd className="font-mono text-base font-semibold tabular-nums text-sky-700 dark:text-sky-400">{deliveryTotals.inProgress ?? 0}</dd></div>
                 </dl>
               )}
 
@@ -1939,39 +1935,37 @@ export function OrderDetail({
           </Card>
 
           {order.kelola?.configured && (
-            <Card className="rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-              <CardHeader className="border-b border-slate-100 bg-slate-50/50 p-4 sm:px-6">
-                <CardTitle className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <Send className="size-4 text-slate-600" />
+            <Card className="gap-0 overflow-hidden py-0">
+              <CardHeader className="border-b border-border bg-muted/40 p-4 sm:px-6">
+                <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <Send className="size-4 text-muted-foreground" />
                   <span>Kelola CRM</span>
                 </CardTitle>
               </CardHeader>
-              <CardContent className="p-5 sm:p-6 space-y-3 text-xs">
+              <CardContent className="space-y-3 p-5 text-xs sm:p-6">
                 {order.kelola.synced_at ? (
                   <>
-                    <p className="flex items-center gap-2 font-medium text-emerald-700">
+                    <p className="flex items-center gap-2 font-medium text-emerald-700 dark:text-emerald-400">
                       <Check className="size-4" aria-hidden="true" />
                       Terkirim {formatDate(order.kelola.synced_at)}
                     </p>
-                    {/* Kelola answers a resend of the same order code as a
-                        duplicate, so a switch after the push cannot reach it. */}
                     {order.payment_switched_at && order.payment_switched_at > order.kelola.synced_at && (
-                      <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 font-medium text-amber-900">
+                      <p role="status" className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 font-medium text-amber-900 dark:text-amber-200">
                         Pembayaran diganti ke {paymentMethodLabels[order.payment_method] || order.payment_method} setelah order terkirim. Kelola masih mencatat COD — perbarui pembayaran dan nilai COD di Kelola secara manual.
                       </p>
                     )}
                   </>
                 ) : order.kelola.voided ? (
-                  <p className="text-slate-500">Order dibatalkan, tidak dikirim ke Kelola.</p>
+                  <p className="text-muted-foreground">Order dibatalkan, tidak dikirim ke Kelola.</p>
                 ) : (
                   <>
-                    <p className={cn("font-medium", order.kelola.attempts > 0 ? "text-rose-700" : "text-slate-600")}>
+                    <p className={cn("font-medium", order.kelola.attempts > 0 ? "text-destructive" : "text-muted-foreground")}>
                       {order.kelola.attempts > 0
                         ? `Belum diterima Kelola (${order.kelola.attempts}× dicoba)`
                         : "Belum terkirim ke Kelola"}
                     </p>
                     {order.kelola.last_error && (
-                      <p className="break-words rounded-lg bg-rose-50 px-3 py-2 font-mono text-rose-800">{order.kelola.last_error}</p>
+                      <p className="break-words rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 font-mono text-destructive">{order.kelola.last_error}</p>
                     )}
                     <Button
                       type="button"
@@ -1990,10 +1984,10 @@ export function OrderDetail({
           )}
 
           {/* CRM WhatsApp Quick Actions */}
-          <Card className="rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <CardHeader className="border-b border-slate-100 bg-slate-50/50 p-4 sm:px-6 flex flex-row items-center justify-between gap-2">
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <MessageSquare className="size-4 text-slate-600" />
+          <Card className="gap-0 overflow-hidden py-0">
+            <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-border bg-muted/40 p-4 sm:px-6">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <MessageSquare className="size-4 text-muted-foreground" />
                 <span>Follow-up WhatsApp</span>
                 {(() => {
                   const effectiveClosing =
@@ -2011,20 +2005,20 @@ export function OrderDetail({
                   ) : null;
                 })()}
               </CardTitle>
-              <a href="/admin/settings/crm" className="text-xs font-semibold text-emerald-700 hover:underline">
+              <a href="/admin/settings/crm" className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
                 Pengaturan
               </a>
             </CardHeader>
-            <CardContent className="p-4 sm:p-5 space-y-3">
+            <CardContent className="space-y-3 p-4 sm:p-5">
               {(order.assigned_cs_name || (order.can_reassign_cs && (order.cs_options?.length ?? 0) > 0)) && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2">
                   <div className="text-xs">
-                    <span className="text-slate-500">CS tertugas: </span>
-                    <span className="font-semibold text-slate-900">
+                    <span className="text-muted-foreground">CS tertugas: </span>
+                    <span className="font-semibold text-foreground">
                       {order.assigned_cs_name || "Belum di-assign"}
                     </span>
                     {order.cs_assignment_overflow && (
-                      <span className="ml-1.5 inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-800 ring-1 ring-inset ring-rose-200">
+                      <span className="ml-1.5 inline-flex items-center rounded-full border border-rose-500/30 bg-rose-500/15 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-400">
                         Overflow
                       </span>
                     )}
@@ -2074,8 +2068,8 @@ export function OrderDetail({
                   });
                 if (voidOrder || lockedClosedByFlow) return null;
                 return (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-                    <span className="text-xs text-slate-600">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2">
+                    <span className="text-xs text-muted-foreground">
                       {effectiveClosing === "closed"
                         ? "Pembeli sudah konfirmasi Closing (tidak mengubah status kurir/Meta)."
                         : "Tandai Closing jika pembeli sudah deal lewat WhatsApp."}

@@ -6,13 +6,9 @@ import {
   Trash2,
   ChevronDown,
   Package,
-  CheckCircle2,
-  Layers,
-  Tag,
   Pencil,
   Copy,
   Plus,
-  RefreshCw,
   Eye,
   Filter,
   Tags,
@@ -21,7 +17,7 @@ import {
 import { catalogProductIdOrNull } from "../../lib/catalog-feed";
 import { formatWhatsappDisplay } from "../../lib/whatsapp-numbers";
 import { toast } from "sonner";
-import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
+import { DataState, KpiCard } from "./dashboard-primitives";
 import { SearchInput } from "@/components/admin/filter-bar";
 import { FilterSelect } from "@/components/admin/filter-bar";
 import {
@@ -157,8 +153,8 @@ function ProductActions({
       <DropdownMenuTrigger asChild>
         <Button
           variant="outline"
-          size={fullWidth ? "default" : "sm"}
-          className={fullWidth ? "min-h-11 w-full justify-between" : "h-9 px-2.5"}
+          size={fullWidth ? "default" : "icon-lg"}
+          className={fullWidth ? "w-full justify-between" : ""}
           aria-label={`Aksi produk ${product.title}`}
         >
           {fullWidth ? "Kelola produk" : null}
@@ -168,26 +164,26 @@ function ProductActions({
       <DropdownMenuContent align="end" className="w-52">
         <DropdownMenuItem asChild>
           <a href={editUrl} className="flex items-center gap-2">
-            <Pencil className="size-4 text-slate-500" aria-hidden="true" />
+            <Pencil className="size-4 text-muted-foreground" aria-hidden="true" />
             <span>Edit produk</span>
           </a>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <a href={storefrontUrl} target="_blank" rel="noreferrer" className="flex items-center gap-2">
-            <Eye className="size-4 text-slate-500" aria-hidden="true" />
+            <Eye className="size-4 text-muted-foreground" aria-hidden="true" />
             <span>Lihat di storefront</span>
           </a>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => onAssignCs(product)} className="flex items-center gap-2">
-          <Users className="size-4 text-slate-500" aria-hidden="true" />
+          <Users className="size-4 text-muted-foreground" aria-hidden="true" />
           <span>Atur delegasi CS</span>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => onEmbed(product)} className="flex items-center gap-2">
-          <Code2 className="size-4 text-emerald-600" aria-hidden="true" />
+          <Code2 className="size-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
           <span>Embed checkout form</span>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => onCopyId(product.id)} className="flex items-center gap-2">
-          <Copy className="size-4 text-slate-500" aria-hidden="true" />
+          <Copy className="size-4 text-muted-foreground" aria-hidden="true" />
           <span>Salin Content ID</span>
         </DropdownMenuItem>
 
@@ -603,143 +599,80 @@ export function ProductCatalog({
       <div className="space-y-6">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[1, 2, 3, 4].map((i) => (
-            <Skeleton key={i} className="h-28 rounded-xl bg-slate-100" />
+            <Skeleton key={i} className="h-24 rounded-lg" />
           ))}
         </div>
-        <Skeleton className="h-96 rounded-xl bg-slate-100" />
+        <Skeleton className="h-96 rounded-lg" />
       </div>
     );
   }
 
   if (error) {
     return (
-      <section
-        className="rounded-xl border border-rose-200 bg-white p-8 text-center shadow-sm"
-        role="alert"
-      >
-        <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-rose-50 text-rose-600">
-          <RefreshCw className="size-6" />
-        </div>
-        <h2 className="mt-3 text-base font-semibold text-slate-950">
-          Daftar produk gagal dimuat
-        </h2>
-        <p className="mt-1 text-sm text-slate-600">{error}</p>
-        <Button
-          type="button"
-          onClick={() => {
-            setLoading(true);
-            setRequestVersion((current) => current + 1);
-          }}
-          className="mt-5"
-        >
-          Coba lagi
-        </Button>
-      </section>
+      <DataState
+        variant="error"
+        title="Daftar produk gagal dimuat"
+        description={error}
+        actionLabel="Coba lagi"
+        onAction={() => {
+          setLoading(true);
+          setRequestVersion((current) => current + 1);
+        }}
+      />
     );
   }
 
   return (
-    <div className="space-y-6">
-      {/* Metrics Cards / Summary Hierarchy */}
+    <div className="space-y-4 md:space-y-5">
+      {/* Volum KPI Row */}
       <section
         className="grid grid-cols-2 gap-3 sm:grid-cols-4"
         aria-label="Ringkasan katalog produk"
       >
-        <Card className="border-slate-200 shadow-xs">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Total Produk
-            </CardTitle>
-            <Package className="size-4 text-slate-400" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-semibold tracking-tight text-slate-950">
-              {products.length}
-            </div>
-            <p className="mt-1 hidden text-xs text-slate-500 sm:block">
-              Produk terdaftar di katalog.
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="border-slate-200 shadow-xs">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Produk Aktif
-            </CardTitle>
-            <CheckCircle2 className="size-4 text-emerald-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-semibold tracking-tight text-slate-950">
-                {activeCount}
-              </span>
-              <span className="text-xs font-semibold text-emerald-700">
-                ({products.length ? Math.round((activeCount / products.length) * 100) : 0}%)
-              </span>
-            </div>
-            <p className="mt-1 hidden text-xs text-slate-500 sm:block">
-              Aktif & tayang di storefront.
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="border-slate-200 shadow-xs">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Total Varian
-            </CardTitle>
-            <Layers className="size-4 text-blue-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-semibold tracking-tight text-slate-950">
-              {variantCount}
-            </div>
-            <p className="mt-1 hidden text-xs text-slate-500 sm:block">
-              Varian harga & opsi dari seluruh produk.
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="border-slate-200 shadow-xs">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Kategori
-            </CardTitle>
-            <Tag className="size-4 text-amber-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-semibold tracking-tight text-slate-950">
-              {categoryCount}
-            </div>
-            <p className="mt-1 hidden text-xs text-slate-500 sm:block">
-              Kategori unik produk.
-            </p>
-          </CardContent>
-        </Card>
+        <KpiCard
+          label="Total Produk"
+          value={products.length.toLocaleString("id-ID")}
+          note="Produk terdaftar di katalog"
+        />
+        <KpiCard
+          label="Produk Aktif"
+          value={activeCount.toLocaleString("id-ID")}
+          note={`${products.length ? Math.round((activeCount / products.length) * 100) : 0}% aktif di storefront`}
+          valueClassName="text-emerald-700 dark:text-emerald-400"
+        />
+        <KpiCard
+          label="Total Varian"
+          value={variantCount.toLocaleString("id-ID")}
+          note="Varian harga & opsi"
+        />
+        <KpiCard
+          label="Kategori"
+          value={categoryCount.toLocaleString("id-ID")}
+          note="Kategori unik produk"
+        />
       </section>
 
       {/* Main Catalog Container */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+      <section className="overflow-hidden rounded-lg border border-border bg-card">
         {/* Controls Header: Search, Filters, Stats */}
-        <div className="flex flex-col gap-4 border-b border-slate-200 p-4 lg:flex-row lg:items-center lg:justify-between lg:p-5">
+        <div className="flex flex-col gap-3 border-b border-border p-4 lg:flex-row lg:items-center lg:justify-between lg:p-5">
           <SearchInput className="flex-1" value={query} onValueChange={setQuery} placeholder="Cari nama produk, ID, slug, atau kategori..." aria-label="Cari produk" />
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Filter Status Pills */}
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100/60 p-1 text-xs font-semibold">
+            <div className="inline-flex rounded-lg border border-border bg-muted/60 p-1 text-xs font-medium">
               <button
                 type="button"
                 onClick={() => setStatusFilter("all")}
                 aria-pressed={statusFilter === "all"}
-                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 transition-all ${
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1 transition-colors ${
                   statusFilter === "all"
-                    ? "bg-white text-slate-950 shadow-xs font-semibold"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-card font-semibold text-foreground ring-1 ring-border"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 Semua
-                <span className="rounded-full bg-slate-200/80 px-1.5 py-0.5 text-xs tabular-nums text-slate-700">
+                <span className="rounded-full bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
                   {products.length}
                 </span>
               </button>
@@ -747,14 +680,14 @@ export function ProductCatalog({
                 type="button"
                 onClick={() => setStatusFilter("active")}
                 aria-pressed={statusFilter === "active"}
-                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 transition-all ${
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1 transition-colors ${
                   statusFilter === "active"
-                    ? "bg-white text-emerald-800 shadow-xs font-semibold"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-card font-semibold text-emerald-700 ring-1 ring-border dark:text-emerald-400"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 Aktif
-                <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-xs tabular-nums text-emerald-800">
+                <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-xs tabular-nums text-emerald-700 dark:text-emerald-400">
                   {activeCount}
                 </span>
               </button>
@@ -762,14 +695,14 @@ export function ProductCatalog({
                 type="button"
                 onClick={() => setStatusFilter("draft")}
                 aria-pressed={statusFilter === "draft"}
-                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 transition-all ${
+                className={`flex items-center gap-1.5 rounded-md px-3 py-1 transition-colors ${
                   statusFilter === "draft"
-                    ? "bg-white text-slate-950 shadow-xs font-semibold"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-card font-semibold text-foreground ring-1 ring-border"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 Draft
-                <span className="rounded-full bg-slate-200/80 px-1.5 py-0.5 text-xs tabular-nums text-slate-700">
+                <span className="rounded-full bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
                   {products.length - activeCount}
                 </span>
               </button>
@@ -819,9 +752,9 @@ export function ProductCatalog({
         </div>
 
         {/* Results Counter Bar */}
-        <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/50 px-4 py-2.5 text-xs font-medium text-slate-500 lg:px-5">
+        <div className="flex items-center justify-between border-b border-border bg-muted/40 px-4 py-2.5 text-xs font-medium text-muted-foreground lg:px-5">
           <span>
-            Menampilkan <strong>{filtered.length}</strong> dari <strong>{products.length}</strong> produk
+            Menampilkan <strong className="font-semibold text-foreground">{filtered.length}</strong> dari <strong className="font-semibold text-foreground">{products.length}</strong> produk
             {products.length >= 200 && " (200 terbaru — produk lebih lama tidak tampil di sini)"}
           </span>
           {(query || statusFilter !== "all" || categoryFilter !== "all" || csFilter !== "all") && (
@@ -833,7 +766,7 @@ export function ProductCatalog({
                 setCategoryFilter("all");
                 setCsFilter("all");
               }}
-              className="text-xs font-semibold text-slate-600 hover:text-slate-900 underline"
+              className="text-xs font-semibold text-foreground underline underline-offset-2"
             >
               Reset filter
             </button>
@@ -842,29 +775,25 @@ export function ProductCatalog({
 
         {/* Empty State / Content */}
         {products.length === 0 ? (
-          <div className="p-12 text-center">
-            <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-              <Package className="size-7" />
-            </div>
-            <h3 className="mt-4 text-base font-semibold text-slate-950">Belum ada produk</h3>
-            <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto">
+          <div className="p-10 text-center">
+            <Package className="mx-auto size-6 text-muted-foreground" />
+            <h3 className="mt-3 text-base font-semibold text-foreground">Belum ada produk</h3>
+            <p className="mx-auto mt-1 max-w-sm text-xs text-muted-foreground">
               Katalog produk Anda masih kosong. Tambahkan produk pertama untuk mulai berjualan.
             </p>
             <a
               href="/admin/products/new"
-              className={buttonVariants({ variant: "default", className: "mt-5" })}
+              className={buttonVariants({ variant: "default", className: "mt-4" })}
             >
               <Plus className="size-4" />
               Tambah produk pertama
             </a>
           </div>
         ) : filtered.length === 0 ? (
-          <div className="p-12 text-center">
-            <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-              <Filter className="size-6" />
-            </div>
-            <h3 className="mt-3 text-base font-semibold text-slate-950">Produk tidak ditemukan</h3>
-            <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto">
+          <div className="p-10 text-center">
+            <Filter className="mx-auto size-6 text-muted-foreground" />
+            <h3 className="mt-3 text-base font-semibold text-foreground">Produk tidak ditemukan</h3>
+            <p className="mx-auto mt-1 max-w-sm text-xs text-muted-foreground">
               Tidak ada produk yang cocok dengan pencarian atau filter yang dipilih.
             </p>
             <Button
@@ -876,18 +805,12 @@ export function ProductCatalog({
                 setCategoryFilter("all");
                 setCsFilter("all");
               }}
-              className="mt-4 px-4"
+              className="mt-4"
             >
               Reset filter pencarian
             </Button>
           </div>
         ) : !isDesktop ? (
-          /* Mobile Product Card List.
-             grid-cols-1 is load-bearing: it expands to minmax(0, 1fr). Without it the
-             implicit column is sized `auto`, so a card's min-content width — driven by
-             the `truncate` (white-space: nowrap) title and slug — widens the column past
-             the viewport. The wrapper clips that overflow, which put the status switch
-             and the Aksi menu off-screen and unreachable on mobile. */
           <div className="grid grid-cols-1 gap-3 p-4 lg:hidden" aria-label="Daftar produk mobile">
             {paginated.map((product) => {
               const priceRange = getProductPriceRange(product.variants);
@@ -895,10 +818,10 @@ export function ProductCatalog({
               return (
                 <article
                   key={product.id}
-                  className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs"
+                  className="rounded-lg border border-border bg-card p-4"
                 >
                   <div className="flex items-start gap-3">
-                    <div className="size-16 shrink-0 rounded-lg border border-slate-100 bg-slate-50 overflow-hidden flex items-center justify-center">
+                    <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted">
                       {product.image_url ? (
                         <img
                           src={product.image_url}
@@ -908,22 +831,21 @@ export function ProductCatalog({
                           className="size-full object-cover"
                         />
                       ) : (
-                        <Package className="size-7 text-slate-300" />
+                        <Package className="size-6 text-muted-foreground" />
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          {/* Two lines before an ellipsis: the name is what the operator scans for. */}
-                          <h3 className="line-clamp-2 break-words font-semibold text-sm text-slate-950">
+                          <h3 className="line-clamp-2 break-words text-sm font-semibold text-foreground">
                             <a
                               href={`/admin/products/edit?id=${encodeURIComponent(String(product.id))}`}
-                              className="hover:text-emerald-700 hover:underline"
+                              className="hover:underline"
                             >
                               {product.title}
                             </a>
                           </h3>
-                          <p className="mt-0.5 font-mono text-xs text-slate-500 truncate">
+                          <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
                             /{product.slug}
                           </p>
                         </div>
@@ -932,8 +854,8 @@ export function ProductCatalog({
                             variant={product.is_active ? "default" : "secondary"}
                             className={
                               product.is_active
-                                ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-100 font-semibold text-xs"
-                                : "bg-slate-100 text-slate-600 hover:bg-slate-100 font-semibold text-xs"
+                                ? "bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-400 font-semibold text-xs"
+                                : "bg-muted text-muted-foreground hover:bg-muted font-semibold text-xs"
                             }
                           >
                             {product.is_active ? "Aktif" : "Draft"}
@@ -957,7 +879,7 @@ export function ProductCatalog({
 
                       {product.category && (
                         <div className="mt-1.5">
-                          <Badge variant="outline" className="text-xs py-0 px-2 text-slate-600 font-normal">
+                          <Badge variant="outline" className="px-2 py-0 text-xs font-normal text-muted-foreground">
                             {product.category}
                           </Badge>
                         </div>
@@ -965,22 +887,22 @@ export function ProductCatalog({
                     </div>
                   </div>
 
-                  <dl className="mt-3.5 grid grid-cols-3 gap-2 rounded-lg bg-slate-50/80 p-2.5 text-xs">
+                  <dl className="mt-3.5 grid grid-cols-3 gap-2 rounded-md bg-muted/50 p-2.5 text-xs">
                     <div>
-                      <dt className="text-xs text-slate-500 uppercase font-semibold">Content ID</dt>
-                      <dd className="mt-0.5 font-mono font-semibold text-slate-900 text-xs truncate">
+                      <dt className="text-xs font-medium uppercase text-muted-foreground">Content ID</dt>
+                      <dd className="mt-0.5 truncate font-mono text-xs font-semibold text-foreground">
                         {catalogProductIdOrNull(product.id) ?? "—"}
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-xs text-slate-500 uppercase font-semibold">Harga</dt>
-                      <dd className="mt-0.5 font-semibold text-slate-900 text-xs truncate">
+                      <dt className="text-xs font-medium uppercase text-muted-foreground">Harga</dt>
+                      <dd className="mt-0.5 truncate text-xs font-semibold text-foreground">
                         {priceRange || "-"}
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-xs text-slate-500 uppercase font-semibold">Varian</dt>
-                      <dd className="mt-0.5 font-semibold text-slate-900 text-xs">
+                      <dt className="text-xs font-medium uppercase text-muted-foreground">Varian</dt>
+                      <dd className="mt-0.5 text-xs font-semibold text-foreground">
                         {product.variants?.length || 0} opsi
                       </dd>
                     </div>
@@ -992,19 +914,19 @@ export function ProductCatalog({
                       .map((id) => csById.get(id))
                       .filter((opt): opt is ProductCsOption => Boolean(opt));
                     return (
-                      <div className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-2.5 py-2">
+                      <div className="mt-2.5 flex items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-2">
                         <div className="min-w-0 flex-1">
-                          <p className="text-xs font-semibold uppercase text-slate-500">Delegasi CS</p>
+                          <p className="text-xs font-medium uppercase text-muted-foreground">Delegasi CS</p>
                           <div className="mt-1 flex flex-wrap items-center gap-1">
                             {assigned.length === 0 ? (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-600">
+                              <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
                                 Rotasi global
                               </span>
                             ) : (
                               assigned.map((opt) => (
                                 <span
                                   key={opt.id}
-                                  className="inline-flex max-w-full items-center gap-1 truncate rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800"
+                                  className="inline-flex max-w-full items-center gap-1 truncate rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400"
                                 >
                                   {csOptionLabel(opt)}
                                 </span>
@@ -1044,14 +966,14 @@ export function ProductCatalog({
           <div className="hidden overflow-x-auto lg:block" aria-label="Tabel produk desktop">
             <Table>
               <TableHeader>
-                <TableRow className="bg-slate-50/80 text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
-                  <TableHead className="py-3 pl-5 pr-4 w-[320px]">Produk</TableHead>
-                  <TableHead className="py-3 px-4 w-[150px]">Harga</TableHead>
-                  <TableHead className="py-3 px-4 w-[130px]">Content ID</TableHead>
-                  <TableHead className="py-3 px-4 w-[210px]">Delegasi CS</TableHead>
-                  <TableHead className="py-3 px-4 w-[90px]">Varian</TableHead>
-                  <TableHead className="py-3 px-4 w-[110px]">Status</TableHead>
-                  <TableHead className="py-3 pr-5 pl-4 text-right w-[80px]">Aksi</TableHead>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="w-[320px] py-3 pl-5 pr-4">Produk</TableHead>
+                  <TableHead className="w-[150px] px-4 py-3">Harga</TableHead>
+                  <TableHead className="w-[130px] px-4 py-3">Content ID</TableHead>
+                  <TableHead className="w-[210px] px-4 py-3">Delegasi CS</TableHead>
+                  <TableHead className="w-[90px] px-4 py-3">Varian</TableHead>
+                  <TableHead className="w-[110px] px-4 py-3">Status</TableHead>
+                  <TableHead className="w-[80px] py-3 pl-4 pr-5 text-right">Aksi</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1059,11 +981,11 @@ export function ProductCatalog({
                   const priceRange = getProductPriceRange(product.variants);
 
                   return (
-                    <TableRow key={product.id} className="hover:bg-slate-50/60 transition-colors">
+                    <TableRow key={product.id}>
                       {/* Product details cell with thumbnail */}
                       <TableCell className="py-3.5 pl-5 pr-4">
                         <div className="flex items-center gap-3">
-                          <div className="size-12 shrink-0 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center">
+                          <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted">
                             {product.image_url ? (
                               <img
                                 src={product.image_url}
@@ -1073,26 +995,26 @@ export function ProductCatalog({
                                 className="size-full object-cover"
                               />
                             ) : (
-                              <Package className="size-5 text-slate-300" />
+                              <Package className="size-5 text-muted-foreground" />
                             )}
                           </div>
                           <div className="min-w-0">
                             <div className="flex items-center gap-2">
                               <a
                                 href={`/admin/products/edit?id=${encodeURIComponent(String(product.id))}`}
-                                className="font-semibold text-slate-950 text-sm hover:text-emerald-700 hover:underline"
+                                className="text-sm font-semibold text-foreground hover:underline"
                               >
                                 {product.title}
                               </a>
                             </div>
-                            <div className="flex items-center gap-2 mt-0.5">
-                              <span className="font-mono text-xs text-slate-400">
+                            <div className="mt-0.5 flex items-center gap-2">
+                              <span className="font-mono text-xs text-muted-foreground">
                                 /{product.slug}
                               </span>
                               {product.category && (
                                 <>
-                                  <span className="text-slate-300">•</span>
-                                  <span className="text-xs font-medium text-slate-500">
+                                  <span className="text-muted-foreground/40">•</span>
+                                  <span className="text-xs font-medium text-muted-foreground">
                                     {product.category}
                                   </span>
                                 </>
@@ -1103,14 +1025,14 @@ export function ProductCatalog({
                       </TableCell>
 
                       {/* Price range */}
-                      <TableCell className="py-3.5 px-4">
-                        <span className="font-semibold text-slate-900 text-sm">
-                          {priceRange || <span className="text-slate-400 font-normal text-xs">Belum set</span>}
+                      <TableCell className="px-4 py-3.5">
+                        <span className="text-sm font-semibold tabular-nums text-foreground">
+                          {priceRange || <span className="text-xs font-normal text-muted-foreground">Belum set</span>}
                         </span>
                       </TableCell>
 
                       {/* Content ID */}
-                      <TableCell className="py-3.5 px-4">
+                      <TableCell className="px-4 py-3.5">
                         <button
                           type="button"
                           onClick={() =>
@@ -1119,18 +1041,18 @@ export function ProductCatalog({
                               "Product / Content ID",
                             )
                           }
-                          className="group inline-flex items-center gap-1.5 rounded-md px-2 py-1 hover:bg-slate-100 transition-colors text-left"
+                          className="group inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-left transition-colors hover:bg-accent"
                           title="Klik untuk menyalin Content ID"
                         >
-                          <span className="font-mono text-xs font-semibold text-slate-700 group-hover:text-slate-950">
+                          <span className="font-mono text-xs font-semibold text-foreground">
                             {catalogProductIdOrNull(product.id) ?? "—"}
                           </span>
-                          <Copy className="size-3 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity" />
+                          <Copy className="size-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
                         </button>
                       </TableCell>
 
                       {/* CS Delegation */}
-                      <TableCell className="py-3.5 px-4 whitespace-normal">
+                      <TableCell className="whitespace-normal px-4 py-3.5">
                         {(() => {
                           const assigned = (product.cs_whatsapp_ids ?? [])
                             .map((id) => csById.get(id))
@@ -1141,13 +1063,13 @@ export function ProductCatalog({
                             <button
                               type="button"
                               onClick={() => openCsDialog(product)}
-                              className="group flex w-full items-center justify-between gap-2 rounded-lg border border-transparent px-2 py-1.5 text-left transition-colors hover:border-slate-200 hover:bg-slate-50"
+                              className="group flex w-full items-center justify-between gap-2 rounded-md border border-transparent px-2 py-1.5 text-left transition-colors hover:border-border hover:bg-accent/60"
                               aria-label={`Ubah delegasi CS ${product.title}`}
                               title="Klik untuk mengubah delegasi CS produk ini"
                             >
                               <span className="flex min-w-0 flex-wrap items-center gap-1">
                                 {assigned.length === 0 ? (
-                                  <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-600">
+                                  <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
                                     Rotasi global
                                   </span>
                                 ) : (
@@ -1155,43 +1077,43 @@ export function ProductCatalog({
                                     {visible.map((opt) => (
                                       <span
                                         key={opt.id}
-                                        className="inline-flex max-w-[140px] items-center truncate rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800"
+                                        className="inline-flex max-w-[140px] items-center truncate rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400"
                                       >
                                         {csOptionLabel(opt)}
                                       </span>
                                     ))}
                                     {overflow > 0 && (
-                                      <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-700">
+                                      <span className="inline-flex items-center rounded-full border border-border bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                                         +{overflow}
                                       </span>
                                     )}
                                   </>
                                 )}
                               </span>
-                              <Pencil className="size-3.5 shrink-0 text-slate-400 transition-colors group-hover:text-slate-700" aria-hidden="true" />
+                              <Pencil className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" aria-hidden="true" />
                             </button>
                           );
                         })()}
                       </TableCell>
 
                       {/* Variant count */}
-                      <TableCell className="py-3.5 px-4 font-semibold text-slate-700 text-xs">
+                      <TableCell className="px-4 py-3.5 text-xs font-semibold tabular-nums text-foreground">
                         {product.variants?.length || 0} varian
                       </TableCell>
 
                       {/* Status */}
-                      <TableCell className="py-3.5 px-4">
+                      <TableCell className="px-4 py-3.5">
                         <div className="flex items-center gap-2">
                           <Badge
                             variant={product.is_active ? "default" : "secondary"}
                             className={
                               product.is_active
-                                ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-100 font-semibold text-xs gap-1"
-                                : "bg-slate-100 text-slate-600 hover:bg-slate-100 font-semibold text-xs"
+                                ? "gap-1 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-400 font-semibold text-xs"
+                                : "bg-muted text-muted-foreground hover:bg-muted font-semibold text-xs"
                             }
                           >
                             {product.is_active && (
-                              <span className="size-1.5 rounded-full bg-emerald-600" />
+                              <span className="size-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
                             )}
                             {product.is_active ? "Aktif" : "Draft"}
                           </Badge>
@@ -1213,7 +1135,7 @@ export function ProductCatalog({
                       </TableCell>
 
                       {/* Actions */}
-                      <TableCell className="py-3.5 pr-5 pl-4 text-right">
+                      <TableCell className="py-3.5 pl-4 pr-5 text-right">
                         <ProductActions
                           product={product}
                           onDelete={setDeleteTarget}
@@ -1230,11 +1152,11 @@ export function ProductCatalog({
           </div>
         )}
         {totalPages > 1 && (
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/50 px-5 py-3.5">
-            <p className="text-xs text-slate-500 font-medium">
-              Menampilkan <span className="font-semibold text-slate-900">{(page - 1) * itemsPerPage + 1}</span>–
-              <span className="font-semibold text-slate-900">{Math.min(page * itemsPerPage, filtered.length)}</span> dari{" "}
-              <span className="font-semibold text-slate-900">{filtered.length}</span> produk
+          <div className="flex flex-col items-center justify-between gap-3 border-t border-border bg-muted/40 px-5 py-3.5 sm:flex-row">
+            <p className="text-xs font-medium text-muted-foreground">
+              Menampilkan <span className="font-semibold text-foreground">{(page - 1) * itemsPerPage + 1}</span>–
+              <span className="font-semibold text-foreground">{Math.min(page * itemsPerPage, filtered.length)}</span> dari{" "}
+              <span className="font-semibold text-foreground">{filtered.length}</span> produk
             </p>
             <div className="flex items-center gap-1.5">
               <Button
@@ -1242,11 +1164,10 @@ export function ProductCatalog({
                 size="sm"
                 disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-3 bg-white"
               >
                 Sebelumnya
               </Button>
-              <div className="flex items-center gap-1 px-2 text-xs font-semibold text-slate-700">
+              <div className="flex items-center gap-1 px-2 text-xs font-semibold text-foreground">
                 Halaman {page} dari {totalPages}
               </div>
               <Button
@@ -1254,7 +1175,6 @@ export function ProductCatalog({
                 size="sm"
                 disabled={page >= totalPages}
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="px-3 bg-white"
               >
                 Selanjutnya
               </Button>
@@ -1470,21 +1390,21 @@ export function ProductCatalog({
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Users className="size-5 text-emerald-700" />
+              <Users className="size-5 text-emerald-600 dark:text-emerald-400" />
               <span>Delegasi CS WhatsApp</span>
             </DialogTitle>
             <DialogDescription>
               Atur CS yang menerima order untuk{" "}
-              <strong className="text-slate-900">{csTarget?.title}</strong>. Kosongkan semua bila produk ikut rotasi global semua CS utama.
+              <strong className="font-semibold text-foreground">{csTarget?.title}</strong>. Kosongkan semua bila produk ikut rotasi global semua CS utama.
             </DialogDescription>
           </DialogHeader>
 
           {csOptions.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 p-4 text-xs text-slate-600">
+            <div className="rounded-lg border border-dashed border-border bg-muted/40 p-4 text-xs text-muted-foreground">
               Belum ada nomor WhatsApp CS terdaftar.{" "}
               <a
                 href="/admin/settings/whatsapp"
-                className="font-semibold text-slate-900 underline underline-offset-2"
+                className="font-semibold text-foreground underline underline-offset-2"
               >
                 Tambah nomor CS di Pengaturan → Nomor WhatsApp
               </a>
@@ -1492,7 +1412,7 @@ export function ProductCatalog({
             </div>
           ) : (
             <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
+              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span>
                   {csDraftIds.length === 0
                     ? "Mode saat ini: Rotasi global (semua CS utama aktif)"
@@ -1503,7 +1423,7 @@ export function ProductCatalog({
                     type="button"
                     onClick={() => setCsDraftIds([])}
                     disabled={savingCs}
-                    className="font-semibold text-slate-700 underline underline-offset-2 hover:text-slate-950"
+                    className="font-semibold text-foreground underline underline-offset-2"
                   >
                     Ikut rotasi global
                   </button>
@@ -1518,39 +1438,39 @@ export function ProductCatalog({
                       key={option.id}
                       className={`flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 text-xs transition-colors ${
                         checked
-                          ? "border-emerald-300 bg-emerald-50/60"
-                          : "border-slate-200 bg-white hover:bg-slate-50"
+                          ? "border-emerald-500/40 bg-emerald-500/10"
+                          : "border-border bg-card hover:bg-accent/50"
                       }`}
                     >
                       <input
                         type="checkbox"
-                        className="mt-0.5 size-4 rounded border-slate-300 accent-emerald-700"
+                        className="mt-0.5 size-4 rounded border-input accent-emerald-600"
                         checked={checked}
                         disabled={savingCs}
                         onChange={(event) => toggleDraftCs(option.id, event.target.checked)}
                       />
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-semibold text-slate-900">
+                          <span className="font-semibold text-foreground">
                             {csOptionLabel(option)}
                           </span>
                           {option.admin_username && (
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-700">
+                            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                               @{option.admin_username}
                             </span>
                           )}
                           {option.is_backup && (
-                            <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800">
+                            <span className="rounded border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-300">
                               Backup
                             </span>
                           )}
                           {!option.is_active && (
-                            <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">
+                            <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                               Nonaktif
                             </span>
                           )}
                         </span>
-                        <span className="mt-0.5 block font-mono text-xs text-slate-500">
+                        <span className="mt-0.5 block font-mono text-xs text-muted-foreground">
                           {formatWhatsappDisplay(option.phone)} ·{" "}
                           {option.daily_lead_limit > 0
                             ? `Kuota ${option.daily_lead_limit}/hari WIB`
@@ -1565,9 +1485,9 @@ export function ProductCatalog({
               <div className="text-right">
                 <a
                   href="/admin/settings/whatsapp"
-                  className="text-xs font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
+                  className="text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground"
                 >
-                  Kelola nomor & kuota CS →
+                  Kelola nomor &amp; kuota CS →
                 </a>
               </div>
             </div>

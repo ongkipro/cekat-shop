@@ -12,6 +12,7 @@
 import { ADMIN_CUSTOM_DATE_FILTER, isAdminDateFilter, parseAdminDateSelection } from "./admin-date-filter.ts";
 import { AD_CLICK_KEYS, parseClickIds } from "./click-ids.ts";
 import { periodClause } from "./insights-period.ts";
+import { deriveEffectiveCsClosing, effectiveCsClosingSql } from "./order-cs-state.ts";
 import { sourceSlugPredicate } from "./source-slug.ts";
 import { parseTrafficSource } from "./traffic-source.ts";
 
@@ -25,7 +26,9 @@ export const OPS_ORDER_COLUMNS = `o.id, o.order_number, o.created_at, o.updated_
   o.courier_code, o.courier_service, o.cnote_no, o.provider_order_id,
   o.provider_status_text, o.provider_status_at, o.warehouse_id,
   o.payment_switched_from, o.payment_switched_at, o.payment_switched_by,
-  o.source_slug, o.ad_click_ids,
+  o.source_slug, o.source_host, o.ad_click_ids,
+  o.cs_closing_status, o.cs_closed_at, o.assigned_cs_name, o.assigned_whatsapp_phone,
+  COALESCE(o.cs_assignment_overflow, 0) AS cs_assignment_overflow,
   (SELECT COALESCE(SUM(oi.quantity * oi.unit_price), 0) FROM order_items oi WHERE oi.order_id = o.id) AS item_total`;
 
 export type OpsOrderRow = {
@@ -62,15 +65,37 @@ export type OpsOrderRow = {
   payment_switched_at: string | null;
   payment_switched_by: string | null;
   source_slug: string | null;
+  source_host: string | null;
   ad_click_ids: string | null;
+  cs_closing_status: string | null;
+  cs_closed_at: string | null;
+  assigned_cs_name: string | null;
+  assigned_whatsapp_phone: string | null;
+  cs_assignment_overflow: number;
   item_total: number;
 };
 
 const UTM_KEYS = ["source", "medium", "campaign", "content", "term"] as const;
+const OPS_CS_CLOSING_FILTER_VALUES = ["open", "closed", "lost", "void"] as const;
 
 export function serializeOpsOrder(row: OpsOrderRow, options: { pii: boolean }) {
   const clickIds = parseClickIds(row.ad_click_ids);
   const utm = Object.fromEntries(UTM_KEYS.map((key) => [key, clickIds[`utm_${key}`] ?? null]));
+  const csBlock: Record<string, unknown> = {
+    closing_status: deriveEffectiveCsClosing({
+      shippingStatus: row.shipping_status,
+      paymentStatus: row.payment_status,
+      stockRestoredAt: row.stock_restored_at,
+      csClosingStatus: row.cs_closing_status,
+    }),
+    raw_closing_status: row.cs_closing_status ?? null,
+    closed_at: row.cs_closed_at ?? null,
+    assigned_cs_name: row.assigned_cs_name ?? null,
+    assignment_overflow: Boolean(row.cs_assignment_overflow),
+  };
+  if (options.pii) {
+    csBlock.assigned_whatsapp_phone = row.assigned_whatsapp_phone ?? null;
+  }
   const order: Record<string, unknown> = {
     id: row.id,
     number: row.order_number,
@@ -80,6 +105,7 @@ export function serializeOpsOrder(row: OpsOrderRow, options: { pii: boolean }) {
     confirmed_at: row.confirmed_at,
     void: Boolean(row.stock_restored_at),
     status: { shipping: row.shipping_status, payment: row.payment_status },
+    cs: csBlock,
     payment: {
       method: row.payment_method,
       status: row.payment_status,
@@ -105,6 +131,7 @@ export function serializeOpsOrder(row: OpsOrderRow, options: { pii: boolean }) {
     destination: { district: row.district, city: row.city, province: row.province },
     attribution: {
       source_slug: row.source_slug,
+      source_host: row.source_host ?? null,
       traffic_source: parseTrafficSource(row.ad_click_ids).type,
       utm,
     },
@@ -191,6 +218,21 @@ export async function listOpsOrders(
     if (!/^[a-z_]{1,32}$/.test(value)) throw new OpsQueryError(`${param} tidak valid.`, 400, "FILTER_INVALID");
     where.push(`${column} = ?`);
     binds.push(value);
+  }
+
+  const csClosingParam = params.get("cs_closing_status")?.trim().toLowerCase();
+  if (csClosingParam) {
+    if (
+      !(OPS_CS_CLOSING_FILTER_VALUES as readonly string[]).includes(csClosingParam)
+    ) {
+      throw new OpsQueryError(
+        "cs_closing_status harus open, closed, lost, atau void.",
+        400,
+        "FILTER_INVALID",
+      );
+    }
+    where.push(`${effectiveCsClosingSql("o")} = ?`);
+    binds.push(csClosingParam);
   }
 
   const dateFilter = (params.get("date_filter") || "all").trim().toLowerCase();

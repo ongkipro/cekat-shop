@@ -22,6 +22,7 @@ import {
   csOrderScopePredicate,
   resolveCsScope,
 } from "../../../lib/cs-scope.ts";
+import { scheduleOrderEvent } from "../../../plugins/registry.ts";
 
 export const prerender = false;
 
@@ -420,6 +421,16 @@ export const PATCH: APIRoute = async ({ locals, request }) => {
             if (transition.updated) {
               updated += 1;
               localStatus = nextStatus;
+              scheduleOrderEvent(
+                db,
+                {
+                  type: "shipment.status_updated",
+                  orderId: row.id,
+                  shippingStatus: nextStatus,
+                  cnoteNo: row.cnote_no,
+                },
+                locals,
+              );
             } else {
               const current = await db
                 .prepare(
@@ -520,6 +531,22 @@ export const PATCH: APIRoute = async ({ locals, request }) => {
           "Status order berubah saat diproses. Muat ulang lalu coba lagi.",
           409,
         );
+      }
+      if (nextStatus !== current.shipping_status) {
+        if (nextStatus === "cancelled") {
+          scheduleOrderEvent(db, { type: "order.cancelled", orderId }, locals);
+        } else {
+          scheduleOrderEvent(
+            db,
+            {
+              type: "shipment.status_updated",
+              orderId,
+              shippingStatus: nextStatus,
+              cnoteNo: current.cnote_no,
+            },
+            locals,
+          );
+        }
       }
       return jsonOk({ message: "Status pengiriman diperbarui." });
     }

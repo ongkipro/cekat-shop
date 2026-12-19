@@ -5,6 +5,7 @@ import {
   INSIGHTS_TIMEZONE,
   jakartaDaySql,
   periodClause,
+  periodDays,
   previousInsightsPeriod,
   resolveInsightsPeriod,
   zeroFillDays,
@@ -13,6 +14,13 @@ import {
 import { leadRowSql, orderRowSql, releasedOrderSql } from "./order-metrics.ts";
 import { effectiveCsClosingSql, orderFollowedUpSql, orderVoidForCsSql } from "./order-cs-state.ts";
 import { wibDayStartUtcIso } from "./cs-assignment.ts";
+import {
+  averageMinutes,
+  elapsedSlaMinutes,
+  normalizeCsSlaConfig,
+  percentileMinutes,
+  type CsSlaConfig,
+} from "./cs-sla.ts";
 import { getProvinceName, normalizeProvinceCode } from "./province.ts";
 import {
   SOURCE_SLUG_NONE_LABEL,
@@ -936,7 +944,7 @@ export async function utmReport(database: D1Database, period: InsightsPeriod, fi
   return { data: shapeUtm(rowsOf<UtmGroupRow>(results[0])), rowsRead: batchRowsRead(results) };
 }
 
-// ── A-459 CS closing performance report ─────────────────────────────────────
+// ── A-459 CS closing, SLA & AdsForm-style performance report ───────────────
 
 type CsWhatsappMetaRow = {
   id: number;
@@ -948,18 +956,63 @@ type CsWhatsappMetaRow = {
   admin_username: string | null;
 };
 
-type CsPerfGroupRow = {
-  assigned_whatsapp_id: number | null;
-  total_orders: number;
-  unfollowed_orders: number;
-  closing_orders: number;
-  cancelled_orders: number;
-  revenue: number;
-};
-
 type CsTodayCountRow = {
   assigned_whatsapp_id: number;
   today_used: number;
+};
+
+type CsAbandonedLeadRow = {
+  assigned_whatsapp_id: number | null;
+  abandoned_leads: number;
+};
+
+type CsOrderTelemetryRow = {
+  id: number;
+  order_number: string;
+  assigned_whatsapp_id: number | null;
+  created_at: string;
+  wib_day: string;
+  total_amount: number;
+  payment_method: string;
+  shipping_status: string;
+  cs_assignment_overflow: number;
+  is_live: number;
+  is_void: number;
+  is_followed: number;
+  effective_closing: string;
+  responded_at: string | null;
+  closed_at: string | null;
+};
+
+export type CsResponseBucket = {
+  key: "within_sla" | "near_breach" | "breached" | "overdue_unfollowed" | "pending_within_sla";
+  label: string;
+  count: number;
+  share: number;
+};
+
+export type CsDailyTrendPoint = {
+  date: string;
+  orders: number;
+  closing_orders: number;
+  closing_rate: number;
+  within_sla: number;
+  sla_eligible: number;
+  sla_rate: number;
+  avg_response_minutes: number | null;
+  revenue: number;
+};
+
+export type CsOverdueOrderItem = {
+  id: number;
+  order_number: string;
+  created_at: string;
+  total_amount: number;
+  payment_method: string;
+  assigned_whatsapp_id: number | null;
+  cs_label: string;
+  elapsed_minutes: number;
+  overdue_minutes: number;
 };
 
 export type CsPerformanceRow = {
@@ -972,13 +1025,93 @@ export type CsPerformanceRow = {
   is_backup: boolean;
   daily_lead_limit: number;
   today_used: number;
+  abandoned_leads: number;
   total_orders: number;
+  live_orders: number;
+  followed_orders: number;
   unfollowed_orders: number;
+  follow_up_rate: number;
   closing_orders: number;
+  lost_orders: number;
+  open_orders: number;
   closing_rate: number;
   cancelled_orders: number;
+  delivered_orders: number;
+  returned_orders: number;
+  rts_rate: number;
+  cod_orders: number;
+  prepaid_orders: number;
+  overflow_orders: number;
   revenue: number;
+  aov: number;
+  responded_measured: number;
+  within_response_sla: number;
+  breached_response_sla: number;
+  overdue_unfollowed: number;
+  pending_within_sla: number;
+  response_sla_rate: number;
+  avg_response_minutes: number | null;
+  median_response_minutes: number | null;
+  p90_response_minutes: number | null;
+  closed_measured: number;
+  within_closing_sla: number;
+  closing_sla_rate: number;
+  avg_closing_minutes: number | null;
 };
+
+type CsAccumulator = {
+  total_orders: number;
+  live_orders: number;
+  followed_orders: number;
+  unfollowed_orders: number;
+  closing_orders: number;
+  lost_orders: number;
+  open_orders: number;
+  cancelled_orders: number;
+  delivered_orders: number;
+  returned_orders: number;
+  cod_orders: number;
+  prepaid_orders: number;
+  overflow_orders: number;
+  revenue: number;
+  responded_measured: number;
+  within_response_sla: number;
+  breached_response_sla: number;
+  overdue_unfollowed: number;
+  pending_within_sla: number;
+  response_samples: number[];
+  closed_measured: number;
+  within_closing_sla: number;
+  closing_samples: number[];
+};
+
+function createCsAccumulator(): CsAccumulator {
+  return {
+    total_orders: 0,
+    live_orders: 0,
+    followed_orders: 0,
+    unfollowed_orders: 0,
+    closing_orders: 0,
+    lost_orders: 0,
+    open_orders: 0,
+    cancelled_orders: 0,
+    delivered_orders: 0,
+    returned_orders: 0,
+    cod_orders: 0,
+    prepaid_orders: 0,
+    overflow_orders: 0,
+    revenue: 0,
+    responded_measured: 0,
+    within_response_sla: 0,
+    breached_response_sla: 0,
+    overdue_unfollowed: 0,
+    pending_within_sla: 0,
+    response_samples: [],
+    closed_measured: 0,
+    within_closing_sla: 0,
+    closing_samples: [],
+  };
+}
 
 export async function csPerformanceReport(
   database: D1Database,
@@ -989,9 +1122,18 @@ export async function csPerformanceReport(
   const { sql: periodSql, params: periodParams } = periodClause(period);
   const extra = filterClause(filter);
   const where = `(${ORDER_ROW}) AND ${periodSql}${extra.sql}`;
+  const leadWhere = `(${LEAD_ROW}) AND ${periodSql}${extra.sql}`;
   const dayStart = wibDayStartUtcIso(now);
+  const nowIso = now.toISOString();
 
   const results = (await database.batch([
+    database.prepare(
+      `SELECT cs_sla_response_minutes, cs_sla_closing_minutes,
+              cs_sla_work_hours_enabled, cs_sla_work_start, cs_sla_work_end
+         FROM stores
+        ORDER BY id ASC
+        LIMIT 1`,
+    ),
     database.prepare(
       `SELECT w.id, w.label, w.phone, w.is_active, w.daily_lead_limit, w.is_backup,
               c.username AS admin_username
@@ -999,20 +1141,6 @@ export async function csPerformanceReport(
          LEFT JOIN admin_credentials c ON c.id = w.admin_credential_id
         ORDER BY w.id ASC`,
     ),
-    database
-      .prepare(
-        `SELECT
-           assigned_whatsapp_id,
-           COUNT(*) AS total_orders,
-           SUM(CASE WHEN NOT ${orderVoidForCsSql()} AND NOT ${orderFollowedUpSql()} THEN 1 ELSE 0 END) AS unfollowed_orders,
-           SUM(CASE WHEN ${effectiveCsClosingSql()} = 'closed' THEN 1 ELSE 0 END) AS closing_orders,
-           SUM(CASE WHEN ${orderVoidForCsSql()} THEN 1 ELSE 0 END) AS cancelled_orders,
-           COALESCE(SUM(CASE WHEN ${LIVE} THEN total_amount ELSE 0 END), 0) AS revenue
-         FROM orders
-         WHERE ${where}
-         GROUP BY assigned_whatsapp_id`,
-      )
-      .bind(...periodParams, ...extra.params),
     database
       .prepare(
         `SELECT assigned_whatsapp_id, COUNT(*) AS today_used
@@ -1023,24 +1151,250 @@ export async function csPerformanceReport(
           GROUP BY assigned_whatsapp_id`,
       )
       .bind(dayStart),
+    database
+      .prepare(
+        `SELECT assigned_whatsapp_id, COUNT(*) AS abandoned_leads
+           FROM orders
+          WHERE ${leadWhere}
+          GROUP BY assigned_whatsapp_id`,
+      )
+      .bind(...periodParams, ...extra.params),
+    database
+      .prepare(
+        `SELECT
+           id,
+           order_number,
+           assigned_whatsapp_id,
+           created_at,
+           ${jakartaDaySql()} AS wib_day,
+           total_amount,
+           payment_method,
+           shipping_status,
+           cs_assignment_overflow,
+           CASE WHEN ${LIVE} THEN 1 ELSE 0 END AS is_live,
+           CASE WHEN ${orderVoidForCsSql()} THEN 1 ELSE 0 END AS is_void,
+           CASE WHEN ${orderFollowedUpSql()} THEN 1 ELSE 0 END AS is_followed,
+           ${effectiveCsClosingSql()} AS effective_closing,
+           COALESCE(
+             first_followed_up_at,
+             (SELECT MIN(ofu.updated_at) FROM order_follow_ups ofu WHERE ofu.order_id = orders.id AND ofu.completed = 1)
+           ) AS responded_at,
+           COALESCE(cs_closed_at, confirmed_at) AS closed_at
+         FROM orders
+         WHERE ${where}
+         ORDER BY created_at ASC`,
+      )
+      .bind(...periodParams, ...extra.params),
   ])) as BatchResult[];
 
-  const waRows = rowsOf<CsWhatsappMetaRow>(results[0]);
-  const perfByWa = new Map<number | null, CsPerfGroupRow>();
-  for (const row of rowsOf<CsPerfGroupRow>(results[1])) {
-    const key = row.assigned_whatsapp_id == null ? null : Number(row.assigned_whatsapp_id);
-    perfByWa.set(key, row);
-  }
+  const slaConfig: CsSlaConfig = normalizeCsSlaConfig(
+    rowsOf<Record<string, unknown>>(results[0])[0] ?? null,
+  );
+  const waRows = rowsOf<CsWhatsappMetaRow>(results[1]);
   const todayByWa = new Map<number, number>();
   for (const row of rowsOf<CsTodayCountRow>(results[2])) {
     todayByWa.set(Number(row.assigned_whatsapp_id), num(row.today_used));
   }
+  const leadsByWa = new Map<number | null, number>();
+  for (const row of rowsOf<CsAbandonedLeadRow>(results[3])) {
+    const key = row.assigned_whatsapp_id == null ? null : Number(row.assigned_whatsapp_id);
+    leadsByWa.set(key, num(row.abandoned_leads));
+  }
+
+  const labelByWa = new Map<number | null, string>();
+  labelByWa.set(null, "Belum di-assign (Unassigned)");
+  for (const wa of waRows) {
+    const id = Number(wa.id);
+    labelByWa.set(id, wa.label?.trim() || wa.admin_username?.trim() || wa.phone);
+  }
+
+  const accByWa = new Map<number | null, CsAccumulator>();
+  const getAcc = (waId: number | null) => {
+    let acc = accByWa.get(waId);
+    if (!acc) {
+      acc = createCsAccumulator();
+      accByWa.set(waId, acc);
+    }
+    return acc;
+  };
+  const globalAcc = createCsAccumulator();
+
+  const buckets = {
+    within_sla: 0,
+    near_breach: 0,
+    breached: 0,
+    overdue_unfollowed: 0,
+    pending_within_sla: 0,
+  };
+  const overdueQueue: CsOverdueOrderItem[] = [];
+
+  type DayAcc = {
+    orders: number;
+    closing_orders: number;
+    within_sla: number;
+    sla_eligible: number;
+    response_samples: number[];
+    revenue: number;
+  };
+  const dayMap = new Map<string, DayAcc>();
+  for (const day of periodDays(period)) {
+    dayMap.set(day, {
+      orders: 0,
+      closing_orders: 0,
+      within_sla: 0,
+      sla_eligible: 0,
+      response_samples: [],
+      revenue: 0,
+    });
+  }
+
+  const orderRows = rowsOf<CsOrderTelemetryRow>(results[4]);
+  for (const order of orderRows) {
+    const waId = order.assigned_whatsapp_id == null ? null : Number(order.assigned_whatsapp_id);
+    const acc = getAcc(waId);
+    const dayAcc = dayMap.get(order.wib_day);
+
+    const amount = num(order.total_amount);
+    const isLive = Number(order.is_live) === 1;
+    const isVoid = Number(order.is_void) === 1;
+    const isFollowed = Number(order.is_followed) === 1;
+    const isCod = String(order.payment_method || "").toLowerCase() === "cod";
+    const isOverflow = Number(order.cs_assignment_overflow) === 1;
+    const closing = String(order.effective_closing || "open");
+    const shipStatus = String(order.shipping_status || "").toLowerCase();
+
+    for (const target of [acc, globalAcc]) {
+      target.total_orders += 1;
+      if (isLive) {
+        target.live_orders += 1;
+        target.revenue += amount;
+      }
+      if (isVoid) target.cancelled_orders += 1;
+      if (!isVoid && isFollowed) target.followed_orders += 1;
+      if (!isVoid && !isFollowed) target.unfollowed_orders += 1;
+      if (closing === "closed") target.closing_orders += 1;
+      else if (closing === "lost") target.lost_orders += 1;
+      else if (closing === "open") target.open_orders += 1;
+      if (shipStatus === "delivered") target.delivered_orders += 1;
+      if (shipStatus === "returned") target.returned_orders += 1;
+      if (isCod) target.cod_orders += 1;
+      else target.prepaid_orders += 1;
+      if (isOverflow) target.overflow_orders += 1;
+    }
+
+    if (dayAcc) {
+      dayAcc.orders += 1;
+      if (closing === "closed") dayAcc.closing_orders += 1;
+      if (isLive) dayAcc.revenue += amount;
+    }
+
+    // Response SLA (non-void orders only)
+    if (!isVoid) {
+      if (isFollowed && order.responded_at) {
+        const elapsed = elapsedSlaMinutes(order.created_at, order.responded_at, slaConfig);
+        if (elapsed !== null) {
+          const within = elapsed <= slaConfig.response_target_minutes;
+          for (const target of [acc, globalAcc]) {
+            target.responded_measured += 1;
+            target.response_samples.push(elapsed);
+            if (within) target.within_response_sla += 1;
+            else target.breached_response_sla += 1;
+          }
+          if (dayAcc) {
+            dayAcc.sla_eligible += 1;
+            if (within) dayAcc.within_sla += 1;
+            dayAcc.response_samples.push(elapsed);
+          }
+          if (within) buckets.within_sla += 1;
+          else if (elapsed <= slaConfig.response_target_minutes * 2) buckets.near_breach += 1;
+          else buckets.breached += 1;
+        }
+      } else if (!isFollowed) {
+        const liveElapsed = elapsedSlaMinutes(order.created_at, nowIso, slaConfig);
+        if (liveElapsed !== null && liveElapsed > slaConfig.response_target_minutes) {
+          for (const target of [acc, globalAcc]) {
+            target.overdue_unfollowed += 1;
+          }
+          if (dayAcc) {
+            dayAcc.sla_eligible += 1;
+          }
+          buckets.overdue_unfollowed += 1;
+          overdueQueue.push({
+            id: Number(order.id),
+            order_number: order.order_number,
+            created_at: order.created_at,
+            total_amount: amount,
+            payment_method: order.payment_method,
+            assigned_whatsapp_id: waId,
+            cs_label: labelByWa.get(waId) ?? `CS #${waId}`,
+            elapsed_minutes: Number(liveElapsed.toFixed(1)),
+            overdue_minutes: Number((liveElapsed - slaConfig.response_target_minutes).toFixed(1)),
+          });
+        } else {
+          for (const target of [acc, globalAcc]) {
+            target.pending_within_sla += 1;
+          }
+          buckets.pending_within_sla += 1;
+        }
+      }
+    }
+
+    // Closing SLA (closed orders with timestamp)
+    if (closing === "closed" && order.closed_at) {
+      const closingMin = elapsedSlaMinutes(order.created_at, order.closed_at, slaConfig);
+      if (closingMin !== null) {
+        const withinClosing = closingMin <= slaConfig.closing_target_minutes;
+        for (const target of [acc, globalAcc]) {
+          target.closed_measured += 1;
+          target.closing_samples.push(closingMin);
+          if (withinClosing) target.within_closing_sla += 1;
+        }
+      }
+    }
+  }
+
+  const shapeAcc = (acc: CsAccumulator, abandonedLeads: number) => {
+    const activeOrders = acc.followed_orders + acc.unfollowed_orders;
+    const slaEligible = acc.responded_measured + acc.overdue_unfollowed;
+    return {
+      abandoned_leads: abandonedLeads,
+      total_orders: acc.total_orders,
+      live_orders: acc.live_orders,
+      followed_orders: acc.followed_orders,
+      unfollowed_orders: acc.unfollowed_orders,
+      follow_up_rate: pct(acc.followed_orders, activeOrders),
+      closing_orders: acc.closing_orders,
+      lost_orders: acc.lost_orders,
+      open_orders: acc.open_orders,
+      closing_rate: pct(acc.closing_orders, acc.total_orders),
+      cancelled_orders: acc.cancelled_orders,
+      delivered_orders: acc.delivered_orders,
+      returned_orders: acc.returned_orders,
+      rts_rate: pct(acc.returned_orders, acc.delivered_orders + acc.returned_orders),
+      cod_orders: acc.cod_orders,
+      prepaid_orders: acc.prepaid_orders,
+      overflow_orders: acc.overflow_orders,
+      revenue: acc.revenue,
+      aov: acc.live_orders > 0 ? Math.round(acc.revenue / acc.live_orders) : 0,
+      responded_measured: acc.responded_measured,
+      within_response_sla: acc.within_response_sla,
+      breached_response_sla: acc.breached_response_sla,
+      overdue_unfollowed: acc.overdue_unfollowed,
+      pending_within_sla: acc.pending_within_sla,
+      response_sla_rate: pct(acc.within_response_sla, slaEligible),
+      avg_response_minutes: averageMinutes(acc.response_samples),
+      median_response_minutes: percentileMinutes(acc.response_samples, 0.5),
+      p90_response_minutes: percentileMinutes(acc.response_samples, 0.9),
+      closed_measured: acc.closed_measured,
+      within_closing_sla: acc.within_closing_sla,
+      closing_sla_rate: pct(acc.within_closing_sla, acc.closed_measured),
+      avg_closing_minutes: averageMinutes(acc.closing_samples),
+    };
+  };
 
   const shaped: CsPerformanceRow[] = waRows.map((wa) => {
     const id = Number(wa.id);
-    const stats = perfByWa.get(id);
-    const totalOrders = num(stats?.total_orders);
-    const closingOrders = num(stats?.closing_orders);
+    const acc = accByWa.get(id) ?? createCsAccumulator();
     return {
       key: `wa:${id}`,
       whatsapp_id: id,
@@ -1051,19 +1405,13 @@ export async function csPerformanceReport(
       is_backup: Number(wa.is_backup) === 1,
       daily_lead_limit: Math.max(0, num(wa.daily_lead_limit)),
       today_used: todayByWa.get(id) ?? 0,
-      total_orders: totalOrders,
-      unfollowed_orders: num(stats?.unfollowed_orders),
-      closing_orders: closingOrders,
-      closing_rate: pct(closingOrders, totalOrders),
-      cancelled_orders: num(stats?.cancelled_orders),
-      revenue: num(stats?.revenue),
+      ...shapeAcc(acc, leadsByWa.get(id) ?? 0),
     };
   });
 
-  const unassigned = perfByWa.get(null);
-  if (unassigned && num(unassigned.total_orders) > 0) {
-    const totalOrders = num(unassigned.total_orders);
-    const closingOrders = num(unassigned.closing_orders);
+  const unassignedAcc = accByWa.get(null);
+  const unassignedLeads = leadsByWa.get(null) ?? 0;
+  if ((unassignedAcc && unassignedAcc.total_orders > 0) || unassignedLeads > 0) {
     shaped.push({
       key: "unassigned",
       whatsapp_id: null,
@@ -1074,33 +1422,80 @@ export async function csPerformanceReport(
       is_backup: false,
       daily_lead_limit: 0,
       today_used: 0,
-      total_orders: totalOrders,
-      unfollowed_orders: num(unassigned.unfollowed_orders),
-      closing_orders: closingOrders,
-      closing_rate: pct(closingOrders, totalOrders),
-      cancelled_orders: num(unassigned.cancelled_orders),
-      revenue: num(unassigned.revenue),
+      ...shapeAcc(unassignedAcc ?? createCsAccumulator(), unassignedLeads),
     });
   }
 
-  const totals = shaped.reduce(
-    (sum, row) => ({
-      total_orders: sum.total_orders + row.total_orders,
-      unfollowed_orders: sum.unfollowed_orders + row.unfollowed_orders,
-      closing_orders: sum.closing_orders + row.closing_orders,
-      cancelled_orders: sum.cancelled_orders + row.cancelled_orders,
-      revenue: sum.revenue + row.revenue,
-    }),
-    { total_orders: 0, unfollowed_orders: 0, closing_orders: 0, cancelled_orders: 0, revenue: 0 },
-  );
+  const totalLeads = [...leadsByWa.values()].reduce((sum, count) => sum + count, 0);
+  const totalsCore = shapeAcc(globalAcc, totalLeads);
+  const totalBucketCount =
+    buckets.within_sla +
+    buckets.near_breach +
+    buckets.breached +
+    buckets.overdue_unfollowed +
+    buckets.pending_within_sla;
+
+  const responseBuckets: CsResponseBucket[] = [
+    {
+      key: "within_sla",
+      label: `Masuk SLA (≤ ${slaConfig.response_target_minutes} mnt)`,
+      count: buckets.within_sla,
+      share: pct(buckets.within_sla, totalBucketCount),
+    },
+    {
+      key: "near_breach",
+      label: `Agak lambat (${slaConfig.response_target_minutes}–${slaConfig.response_target_minutes * 2} mnt)`,
+      count: buckets.near_breach,
+      share: pct(buckets.near_breach, totalBucketCount),
+    },
+    {
+      key: "breached",
+      label: `Lewat SLA (> ${slaConfig.response_target_minutes * 2} mnt)`,
+      count: buckets.breached,
+      share: pct(buckets.breached, totalBucketCount),
+    },
+    {
+      key: "overdue_unfollowed",
+      label: `Belum FU · Lewat SLA (> ${slaConfig.response_target_minutes} mnt)`,
+      count: buckets.overdue_unfollowed,
+      share: pct(buckets.overdue_unfollowed, totalBucketCount),
+    },
+    {
+      key: "pending_within_sla",
+      label: `Belum FU · Dalam SLA (≤ ${slaConfig.response_target_minutes} mnt)`,
+      count: buckets.pending_within_sla,
+      share: pct(buckets.pending_within_sla, totalBucketCount),
+    },
+  ];
+
+  const dailyTrend: CsDailyTrendPoint[] = [...dayMap.entries()].map(([date, day]) => ({
+    date,
+    orders: day.orders,
+    closing_orders: day.closing_orders,
+    closing_rate: pct(day.closing_orders, day.orders),
+    within_sla: day.within_sla,
+    sla_eligible: day.sla_eligible,
+    sla_rate: pct(day.within_sla, day.sla_eligible),
+    avg_response_minutes: averageMinutes(day.response_samples),
+    revenue: day.revenue,
+  }));
+
+  overdueQueue.sort((a, b) => b.overdue_minutes - a.overdue_minutes);
 
   return {
     data: {
+      sla_config: slaConfig,
       rows: shaped,
       totals: {
-        ...totals,
-        closing_rate: pct(totals.closing_orders, totals.total_orders),
+        ...totalsCore,
+        fastest_response_minutes: percentileMinutes(globalAcc.response_samples, 0),
+        slowest_response_minutes: percentileMinutes(globalAcc.response_samples, 1),
+        median_closing_minutes: percentileMinutes(globalAcc.closing_samples, 0.5),
       },
+      response_buckets: responseBuckets,
+      daily_trend: dailyTrend,
+      overdue_queue: overdueQueue.slice(0, 25),
+      overdue_total: overdueQueue.length,
     },
     rowsRead: batchRowsRead(results),
   };

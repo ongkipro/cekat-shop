@@ -27,11 +27,12 @@ if (report === 'trend') {
   } catch { catalogueUnavailable = true; }
 }
 const mayReadOrders = Boolean(Astro.locals.admin && canAccessAdminRoute(Astro.locals.admin.role, '/admin/orders'));
+const mayManageSla = Boolean(Astro.locals.admin && (Astro.locals.admin.role === 'owner' || Astro.locals.admin.role === 'admin'));
 ---
 <AdminLayout title={`Analitik · ${definition.label}`} activeMenu="analytics">
   <div class="flex min-w-0 flex-col gap-5">
     <AdminPageHeader title={`Analitik · ${definition.label}`} description={definition.description} />
     {catalogueUnavailable && <p role="status" class="text-sm text-muted-foreground">Pilihan katalog belum tersedia. Muat ulang halaman untuk mencoba lagi; laporan tetap dapat dibuka.</p>}
-    <InsightsReport client:only="react" report={report} initialQuery={Astro.url.search} sources={sources} products={products} mayReadOrders={mayReadOrders} />
+    <InsightsReport client:only="react" report={report} initialQuery={Astro.url.search} sources={sources} products={products} mayReadOrders={mayReadOrders} mayManageSla={mayManageSla} />
   </div>
 </AdminLayout>
