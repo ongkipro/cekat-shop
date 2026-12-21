@@ -14,6 +14,11 @@ import { createAutoLarisPaymentForOrder, recordFailedPaymentAttempt, type AutoLa
 import { getProviderConfig } from '../../../lib/provider-config';
 import { scheduleOrderCreated } from '../../../plugins/registry';
 import { scheduleCodPurchase } from '../../../lib/paid-order-purchase';
+import {
+  CHECKOUT_RATE_LIMIT_MAX_DEFAULT,
+  checkCheckoutAntiSpam,
+  loadCheckoutAntiSpamConfig,
+} from '../../../lib/checkout-antispam';
 
 export const prerender = false;
 
@@ -28,7 +33,18 @@ export const POST: APIRoute = async ({ request, locals }) => {
   try {
     const clientIp = getClientIp(request.headers);
     const database = getRuntimeEnv(locals)?.OMS_DB as D1Database | undefined;
-    const rateLimit = await checkRateLimit(database, `headless-checkout:${clientIp}`, 15, 60_000);
+    const antiSpam = await loadCheckoutAntiSpamConfig(database);
+    // Preserve headless checkout's historical 15/min allowance when the store
+    // stays on the default checkout rate limit (10/min), while honoring any
+    // explicit operator override (review A8).
+    const headlessLimit =
+      antiSpam.rateLimitMax === CHECKOUT_RATE_LIMIT_MAX_DEFAULT ? 15 : antiSpam.rateLimitMax;
+    const rateLimit = await checkRateLimit(
+      database,
+      `headless-checkout:${clientIp}`,
+      headlessLimit,
+      antiSpam.rateLimitWindowMin * 60_000,
+    );
     if (!rateLimit.allowed) {
       return validation.finalize(headlessError('Terlalu banyak percobaan order. Silakan tunggu 1 menit.', 429, {
         code: 'RATE_LIMITED',
@@ -60,6 +76,19 @@ export const POST: APIRoute = async ({ request, locals }) => {
     if (!database?.prepare) {
       return validation.finalize(headlessError('Database order belum dikonfigurasi.', 503, {
         code: 'DATABASE_UNAVAILABLE',
+      }, validation.corsHeaders));
+    }
+    const antiSpamCheck = await checkCheckoutAntiSpam(database, {
+      address: data.address,
+      customerPhone: data.customer_phone,
+      config: antiSpam,
+    });
+    if (!antiSpamCheck.allowed) {
+      if (antiSpamCheck.code === 'ORDER_REJECTED') {
+        console.warn('checkout-phone-blocked', { path: 'v1-checkout' });
+      }
+      return validation.finalize(headlessError(antiSpamCheck.error, antiSpamCheck.status, {
+        code: antiSpamCheck.code,
       }, validation.corsHeaders));
     }
 

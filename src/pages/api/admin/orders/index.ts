@@ -38,6 +38,7 @@ import {
   orderVoidForCsSql,
 } from '../../../../lib/order-cs-state.ts';
 import {
+  SOURCE_PAGE_PATH_MANUAL,
   sourceFacetStatement,
   sourceFilterOptions,
   sourceLabelsFromRows,
@@ -108,6 +109,10 @@ type OrderRow = {
   cs_closing_status?: string | null;
   cs_closed_at?: string | null;
   effective_cs_closing?: string | null;
+  cs_reason_id?: number | null;
+  cs_reason_label?: string | null;
+  cs_reason_category?: string | null;
+  cs_note?: string | null;
   assigned_whatsapp_id?: number | null;
   assigned_cs_id?: number | null;
   assigned_cs_name?: string | null;
@@ -308,6 +313,10 @@ export const GET: APIRoute = async ({ url, locals, request }) => {
           cs_closing_status,
           cs_closed_at,
           ${effectiveCsClosingSql()} AS effective_cs_closing,
+          cs_reason_id,
+          (SELECT label FROM order_reasons r WHERE r.id = orders.cs_reason_id LIMIT 1) AS cs_reason_label,
+          (SELECT category FROM order_reasons r WHERE r.id = orders.cs_reason_id LIMIT 1) AS cs_reason_category,
+          cs_note,
           assigned_whatsapp_id,
           assigned_cs_id,
           assigned_cs_name,
@@ -454,8 +463,13 @@ export const GET: APIRoute = async ({ url, locals, request }) => {
           receiver_risk_label: row.receiver_risk_label,
           ad_click_ids: row.ad_click_ids,
           source_page_path: row.source_page_path,
-          source_slug: row.source_slug,
-          source_label: row.source_slug ? sourceLabels.get(row.source_slug)?.label ?? row.source_slug : null,
+          source_slug: row.source_page_path === SOURCE_PAGE_PATH_MANUAL ? null : row.source_slug,
+          source_label:
+            row.source_page_path === SOURCE_PAGE_PATH_MANUAL
+              ? 'Pesanan manual'
+              : row.source_slug
+                ? sourceLabels.get(row.source_slug)?.label ?? row.source_slug
+                : null,
           cs_closing_status: row.cs_closing_status ?? null,
           cs_closed_at: row.cs_closed_at ?? null,
           effective_cs_closing:
@@ -466,6 +480,10 @@ export const GET: APIRoute = async ({ url, locals, request }) => {
               stockRestoredAt: row.stock_restored_at,
               csClosingStatus: row.cs_closing_status,
             }),
+          cs_reason_id: row.cs_reason_id == null ? null : Number(row.cs_reason_id),
+          cs_reason_label: row.cs_reason_label ?? null,
+          cs_reason_category: row.cs_reason_category ?? null,
+          cs_note: row.cs_note ?? null,
           assigned_whatsapp_id: row.assigned_whatsapp_id == null ? null : Number(row.assigned_whatsapp_id),
           assigned_cs_id: row.assigned_cs_id == null ? null : Number(row.assigned_cs_id),
           assigned_cs_name: row.assigned_cs_name ?? null,
@@ -475,7 +493,34 @@ export const GET: APIRoute = async ({ url, locals, request }) => {
           follow_ups: followUps ? followUps.get(Number(row.id)) ?? [] : null,
         };
       }),
-      ...(withSourceOptions ? { source_options: sourceFilterOptions(facets, sourceLabels) } : {}),
+      ...(withSourceOptions
+        ? {
+            source_options: sourceFilterOptions(facets, sourceLabels),
+            reason_options: await db
+              .prepare(
+                `SELECT id, label, category, is_active
+                   FROM order_reasons
+                  ORDER BY category ASC, sort_order ASC, id ASC
+                  LIMIT 100`,
+              )
+              .all<{ id: number; label: string; category: string; is_active: number }>()
+              .then((res) =>
+                (res.results ?? []).map((item) => ({
+                  id: Number(item.id),
+                  label: item.label,
+                  category: item.category,
+                  is_active: Number(item.is_active) === 1,
+                })),
+              )
+              .catch((reasonError) => {
+                console.error(
+                  'admin-orders-reasons-read-failed',
+                  reasonError instanceof Error ? reasonError.message : 'unknown',
+                );
+                return [];
+              }),
+          }
+        : {}),
       crm_templates: crm.templates,
       pagination: {
         page,
@@ -530,7 +575,13 @@ export const GET: APIRoute = async ({ url, locals, request }) => {
                     phone: item.phone,
                   })),
                 )
-                .catch(() => []),
+                .catch((csOptError) => {
+                  console.error(
+                    'admin-orders-cs-options-read-failed',
+                    csOptError instanceof Error ? csOptError.message : 'unknown',
+                  );
+                  return [];
+                }),
             }
           : {}),
       },
@@ -589,6 +640,27 @@ export const POST: APIRoute = async ({ request, locals }) => {
         update.orderIds,
         update.status,
       );
+      // Review A5: clear stale non-cancel reasons when orders are cancelled in bulk.
+      if (update.status === 'cancelled' && changedIds.length > 0) {
+        try {
+          const marks = changedIds.map(() => '?').join(', ');
+          await db
+            .prepare(
+              `UPDATE orders
+                  SET cs_reason_id = NULL
+                WHERE id IN (${marks})
+                  AND cs_reason_id IS NOT NULL
+                  AND cs_reason_id NOT IN (SELECT id FROM order_reasons WHERE category = 'cancel')`,
+            )
+            .bind(...changedIds)
+            .run();
+        } catch (clearError) {
+          console.error(
+            'admin-orders-bulk-cancel-reason-clear-failed',
+            clearError instanceof Error ? clearError.message : 'unknown',
+          );
+        }
+      }
       if (changedIds.length > 0) {
         const events: PluginOrderEvent[] = changedIds.map((orderId) =>
           update.status === 'cancelled'

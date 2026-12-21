@@ -259,8 +259,10 @@
   color: var(--foreground);
   box-shadow: none;
 }
-.dark .admin-shell .admin-main :where(input:not([type="checkbox"]):not([type="radio"]):not([data-slot="input-group-control"]), select, textarea, [data-slot="input-group"], [data-slot="select-trigger"]) {
+.dark :is(.admin-shell .admin-main, [role="dialog"], [role="alertdialog"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"]) :where(input:not([type="checkbox"]):not([type="radio"]):not([data-slot="input-group-control"]), select, textarea, [data-slot="input-group"], [data-slot="select-trigger"]) {
+  border-color: var(--input);
   background-color: color-mix(in oklch, var(--card) 92%, var(--foreground) 4%);
+  color: var(--foreground);
 }
 .admin-shell .admin-main :where(input:not([type="checkbox"]):not([type="radio"]):not([data-slot="input-group-control"]), select, textarea):focus,
 .admin-shell .admin-main [data-slot="input-group"]:focus-within {
@@ -277,25 +279,26 @@
 .admin-shell .animate-pulse { animation: none; }
 .admin-shell [data-slot='select-content'] { animation: none !important; transition: none !important; }
 
-/* Dark-mode safety shim for secondary admin pages that still emit legacy
- * light-only slate/white utility classes without explicit `dark:*` variants.
- * Core pages and shell components use semantic tokens directly. */
-.dark .admin-shell .bg-white:not([class*="dark:bg-"]) { background-color: var(--card); }
-.dark .admin-shell .bg-slate-50:not([class*="dark:bg-"]) { background-color: var(--muted); }
-.dark .admin-shell .bg-slate-50\/70:not([class*="dark:bg-"]),
-.dark .admin-shell .bg-slate-50\/60:not([class*="dark:bg-"]),
-.dark .admin-shell .bg-slate-50\/50:not([class*="dark:bg-"]) { background-color: color-mix(in oklch, var(--muted) 65%, transparent); }
-.dark .admin-shell .bg-slate-100:not([class*="dark:bg-"]),
-.dark .admin-shell .bg-slate-100\/80:not([class*="dark:bg-"]) { background-color: var(--accent); }
-.dark .admin-shell :is(.text-slate-950, .text-slate-900):not([class*="dark:text-"]) { color: var(--foreground); }
-.dark .admin-shell :is(.text-slate-800, .text-slate-700):not([class*="dark:text-"]) { color: color-mix(in oklch, var(--foreground) 88%, transparent); }
-.dark .admin-shell :is(.text-slate-600, .text-slate-500, .text-slate-400):not([class*="dark:text-"]) { color: var(--muted-foreground); }
-.dark .admin-shell :is(.border-slate-200, .border-slate-200\/80, .border-slate-100, .border-slate-300):not([class*="dark:border-"]) { border-color: var(--border); }
-.dark .admin-shell :is(.divide-slate-200, .divide-slate-100) > :not(:last-child) { border-color: var(--border); }
-.dark .admin-shell .hover\:bg-slate-50:not([class*="dark:hover:bg-"]):hover,
-.dark .admin-shell .hover\:bg-slate-100:not([class*="dark:hover:bg-"]):hover { background-color: var(--accent); }
-.dark .admin-shell .hover\:text-slate-900:not([class*="dark:hover:text-"]):hover,
-.dark .admin-shell .hover\:text-slate-950:not([class*="dark:hover:text-"]):hover { color: var(--foreground); }
+/* Dark-mode safety shim for secondary admin pages and Radix/BaseUI portals
+ * (which render directly on <body> outside `.admin-shell`) that still emit
+ * legacy light-only slate/white utility classes without explicit `dark:*`
+ * variants. Core pages and shell components use semantic tokens directly. */
+.dark :is(.admin-shell, [role="dialog"], [role="alertdialog"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"]) .bg-white:not([class*="dark:bg-"]) { background-color: var(--card); }
+.dark :is(.admin-shell, [role="dialog"], [role="alertdialog"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"]) .bg-slate-50:not([class*="dark:bg-"]) { background-color: var(--muted); }
+.dark :is(.admin-shell, [role="dialog"], [role="alertdialog"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"]) .bg-slate-50\/70:not([class*="dark:bg-"]),
+.dark :is(.admin-shell, [role="dialog"], [role="alertdialog"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"]) .bg-slate-50\/60:not([class*="dark:bg-"]),
+.dark :is(.admin-shell, [role="dialog"], [role="alertdialog"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"]) .bg-slate-50\/50:not([class*="dark:bg-"]) { background-color: color-mix(in oklch, var(--muted) 65%, transparent); }
+.dark :is(.admin-shell, [role="dialog"], [role="alertdialog"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"]) .bg-slate-100:not([class*="dark:bg-"]),
+.dark :is(.admin-shell, [role="dialog"], [role="alertdialog"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"]) .bg-slate-100\/80:not([class*="dark:bg-"]) { background-color: var(--accent); }
+.dark :is(.admin-shell, [role="dialog"], [role="alertdialog"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"]) :is(.text-slate-950, .text-slate-900):not([class*="dark:text-"]) { color: var(--foreground); }
+.dark :is(.admin-shell, [role="dialog"], [role="alertdialog"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"]) :is(.text-slate-800, .text-slate-700):not([class*="dark:text-"]) { color: color-mix(in oklch, var(--foreground) 88%, transparent); }
+.dark :is(.admin-shell, [role="dialog"], [role="alertdialog"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"]) :is(.text-slate-600, .text-slate-500, .text-slate-400):not([class*="dark:text-"]) { color: var(--muted-foreground); }
+.dark :is(.admin-shell, [role="dialog"], [role="alertdialog"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"]) :is(.border-slate-200, .border-slate-200\/80, .border-slate-100, .border-slate-300):not([class*="dark:border-"]) { border-color: var(--border); }
+.dark :is(.admin-shell, [role="dialog"], [role="alertdialog"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"]) :is(.divide-slate-200, .divide-slate-100) > :not(:last-child) { border-color: var(--border); }
+.dark :is(.admin-shell, [role="dialog"], [role="alertdialog"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"]) .hover\:bg-slate-50:not([class*="dark:hover:bg-"]):hover,
+.dark :is(.admin-shell, [role="dialog"], [role="alertdialog"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"]) .hover\:bg-slate-100:not([class*="dark:hover:bg-"]):hover { background-color: var(--accent); }
+.dark :is(.admin-shell, [role="dialog"], [role="alertdialog"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"]) .hover\:text-slate-900:not([class*="dark:hover:text-"]):hover,
+.dark :is(.admin-shell, [role="dialog"], [role="alertdialog"], [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"]) .hover\:text-slate-950:not([class*="dark:hover:text-"]):hover { color: var(--foreground); }
 
 @media (max-width: 1023px) {
   .admin-shell input, .admin-shell select, .admin-shell textarea { font-size: 1rem !important; line-height: 1.5rem; }
@@ -411,6 +414,21 @@
 @media (min-width: 1024px) {
   .admin-login-stage { display: grid; grid-template-columns: minmax(400px, 1fr) minmax(400px, 1fr); }
   .admin-login-form-wrapper { padding-inline: 3rem; background: rgb(250 250 250); }
+  .dark .admin-login-page { background-color: var(--background); color: var(--foreground); }
+  .dark .admin-login-form-wrapper { background: var(--background); color: var(--foreground); }
+  .dark .login-wordmark-name { color: var(--foreground); }
+  .dark .login-wordmark-tag { color: var(--muted-foreground); border-left-color: var(--border); }
+  .dark .login-wordmark-link:hover { background-color: var(--accent); }
+  .dark .admin-login-card label { color: var(--foreground); }
+  .dark .admin-login-card .admin-input-flat {
+    background-color: var(--card);
+    border-color: var(--input);
+    color: var(--foreground);
+  }
+  .dark .admin-login-card .admin-input-flat::placeholder { color: var(--muted-foreground); }
+  .dark .admin-login-card #togglePassword { color: var(--muted-foreground); }
+  .dark .admin-login-card #togglePassword:hover { background-color: var(--accent); color: var(--foreground); }
+  .dark .admin-login-foot { color: var(--muted-foreground); }
 }
 @media (min-width: 1280px) { .admin-login-stage { grid-template-columns: minmax(480px, 1.25fr) minmax(480px, 1fr); } }
 @media (max-height: 640px) {

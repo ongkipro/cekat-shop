@@ -165,6 +165,17 @@ if (database && !bootstrapAdminPassword) {
     <!-- LOGIN-18: no third-party asset. This page loaded a Google Fonts
          stylesheet for a family it never applied, which told Google the address
          of every operator opening the admin and bought nothing back. -->
+    <script is:inline>
+      (function () {
+        try {
+          var stored = window.localStorage.getItem('adsbook_admin_theme');
+          var theme = stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system';
+          var isDark = theme === 'dark' || (theme === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.dataset.theme = theme;
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="admin-login-page bg-slate-50 text-slate-900 antialiased selection:bg-blue-200 selection:text-blue-900">
     <main class="admin-login-stage" aria-labelledby="loginTitle">

@@ -1,6 +1,7 @@
 import { formatIdr } from "@/lib/format-idr";
 import { isVoidOrder } from "@/lib/order-lifecycle";
 import { deriveEffectiveCsClosing, type CsClosingStatus, type EffectiveCsClosingStatus } from "@/lib/order-cs-state";
+import type { OrderReasonCategory, OrderReasonRecord } from "@/lib/order-reasons";
 import { acceptedShipmentId, isDispatchOutcomeUnknown } from "@/lib/payment-dispatch-policy";
 import { useConfirm } from "./useConfirm";
 import { calculateCodCustomerTotal, calculateCodFeeBreakdown, paymentFeeIsSellers } from "@/lib/payment-fee-policy";
@@ -138,6 +139,10 @@ type Order = {
   cs_closing_status?: CsClosingStatus | null;
   cs_closed_at?: string | null;
   effective_cs_closing?: EffectiveCsClosingStatus;
+  cs_reason_id?: number | null;
+  cs_reason_label?: string | null;
+  cs_reason_category?: OrderReasonCategory | null;
+  cs_note?: string | null;
   assigned_whatsapp_id?: number | null;
   assigned_cs_id?: number | null;
   assigned_cs_name?: string | null;
@@ -848,6 +853,11 @@ export function OrderDetail({
   const [notice, setNotice] = useState("");
   const [copiedTarget, setCopiedTarget] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
+  const [orderReasons, setOrderReasons] = useState<OrderReasonRecord[]>([]);
+  const [csNoteDraft, setCsNoteDraft] = useState("");
+  const [closingDialogMode, setClosingDialogMode] = useState<"closed" | "lost" | "cancel" | null>(null);
+  const [selectedReasonId, setSelectedReasonId] = useState<string>("none");
+  const [dialogNote, setDialogNote] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -865,6 +875,7 @@ export function OrderDetail({
       })
       .then((data) => {
         setOrder(data);
+        setCsNoteDraft(data.cs_note ?? "");
       })
       .catch((reason) => {
         if (!(reason instanceof Error && reason.name === "AbortError")) {
@@ -876,6 +887,22 @@ export function OrderDetail({
       });
     return () => controller.abort();
   }, [invoice, reloadKey]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch("/api/admin/order-reasons", {
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && json.success && Array.isArray(json.data)) {
+          setOrderReasons(json.data as OrderReasonRecord[]);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   const allCrmMessages = useMemo<Record<string, string>>(() => {
     if (!order) return {};
@@ -960,7 +987,10 @@ export function OrderDetail({
     }
   };
 
-  const updateStatus = async (shippingStatus: string) => {
+  const updateStatus = async (
+    shippingStatus: string,
+    extra?: { cs_reason_id?: number | null; cs_note?: string | null },
+  ) => {
     if (!order) return;
     const previous = order.shipping_status;
     setOrder({ ...order, shipping_status: shippingStatus });
@@ -972,7 +1002,11 @@ export function OrderDetail({
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ shipping_status: shippingStatus }),
+          body: JSON.stringify({
+            shipping_status: shippingStatus,
+            ...(extra?.cs_reason_id !== undefined ? { cs_reason_id: extra.cs_reason_id } : {}),
+            ...(extra?.cs_note !== undefined ? { cs_note: extra.cs_note } : {}),
+          }),
         }
       );
       const payload = await response.json().catch(() => ({}));
@@ -981,6 +1015,9 @@ export function OrderDetail({
       }
       setNotice(payload.message || "Status pengiriman berhasil diperbarui.");
       toast.success("Status pengiriman berhasil diperbarui.");
+      if (shippingStatus === "cancelled") {
+        setReloadKey((value) => value + 1);
+      }
     } catch (reason) {
       setOrder((current) => (current ? { ...current, shipping_status: previous } : current));
       const msg = reason instanceof Error ? reason.message : "Status pengiriman gagal diperbarui.";
@@ -1118,14 +1155,22 @@ export function OrderDetail({
     }
   };
 
-  const updateCsClosing = async (nextStatus: CsClosingStatus) => {
+  const updateCsClosing = async (
+    nextStatus: CsClosingStatus,
+    extra?: { cs_reason_id?: number | null; cs_note?: string | null },
+  ) => {
     if (!order) return;
     setSaving(true);
     try {
       const response = await fetch(`/api/admin/orders/${encodeURIComponent(String(order.id))}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "set-cs-closing", cs_closing_status: nextStatus }),
+        body: JSON.stringify({
+          action: "set-cs-closing",
+          cs_closing_status: nextStatus,
+          ...(extra?.cs_reason_id !== undefined ? { cs_reason_id: extra.cs_reason_id } : {}),
+          ...(extra?.cs_note !== undefined ? { cs_note: extra.cs_note } : {}),
+        }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || !payload.success) {
@@ -1137,6 +1182,47 @@ export function OrderDetail({
       toast.error(reason instanceof Error ? reason.message : "Gagal memperbarui status Closing.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const saveCsNoteOnly = async () => {
+    if (!order) return;
+    setSaving(true);
+    try {
+      const response = await fetch(`/api/admin/orders/${encodeURIComponent(String(order.id))}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "set-cs-note", cs_note: csNoteDraft }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.error || "Gagal menyimpan catatan CS.");
+      }
+      toast.success(payload.message || "Catatan CS tersimpan.");
+      setReloadKey((value) => value + 1);
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : "Gagal menyimpan catatan CS.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openReasonDialog = (mode: "closed" | "lost" | "cancel") => {
+    setClosingDialogMode(mode);
+    setSelectedReasonId("none");
+    setDialogNote(order?.cs_note ?? "");
+  };
+
+  const submitReasonDialog = async () => {
+    if (!closingDialogMode) return;
+    const reasonId = selectedReasonId !== "none" ? Number(selectedReasonId) : null;
+    const note = dialogNote.trim() || null;
+    const mode = closingDialogMode;
+    setClosingDialogMode(null);
+    if (mode === "cancel") {
+      await updateStatus("cancelled", { cs_reason_id: reasonId, cs_note: note });
+    } else {
+      await updateCsClosing(mode, { cs_reason_id: reasonId, cs_note: note });
     }
   };
 
@@ -1456,7 +1542,13 @@ export function OrderDetail({
                   ariaLabel="Status pengiriman"
                   icon={Truck}
                   value={order.shipping_status}
-                  onValueChange={(value) => void updateStatus(value)}
+                  onValueChange={(value) => {
+                    if (value === "cancelled" && order.shipping_status !== "cancelled") {
+                      openReasonDialog("cancel");
+                      return;
+                    }
+                    void updateStatus(value);
+                  }}
                   disabled={saving}
                   options={statusOptions.map((value) => ({ value, label: shippingLabels[value] || value }))}
                 />
@@ -2068,24 +2160,90 @@ export function OrderDetail({
                   });
                 if (voidOrder || lockedClosedByFlow) return null;
                 return (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2">
-                    <span className="text-xs text-muted-foreground">
-                      {effectiveClosing === "closed"
-                        ? "Pembeli sudah konfirmasi Closing (tidak mengubah status kurir/Meta)."
-                        : "Tandai Closing jika pembeli sudah deal lewat WhatsApp."}
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={effectiveClosing === "closed" ? "outline" : "waDone"}
-                      disabled={saving}
-                      onClick={() => void updateCsClosing(effectiveClosing === "closed" ? "open" : "closed")}
-                    >
-                      {effectiveClosing === "closed" ? "Batalkan Closing" : "Tandai Closing"}
-                    </Button>
+                  <div className="space-y-2 rounded-md border border-border bg-muted/40 px-3 py-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-muted-foreground">
+                        {effectiveClosing === "closed"
+                          ? "Pembeli sudah konfirmasi Closing (tidak mengubah status kurir/Meta)."
+                          : effectiveClosing === "lost"
+                            ? "Order ditandai Tidak Closing oleh CS."
+                            : "Tandai Closing atau Tidak Closing sesuai hasil follow-up WhatsApp."}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {effectiveClosing !== "closed" ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="waDone"
+                            disabled={saving}
+                            onClick={() => {
+                              const hasClosingReasons = orderReasons.some((r) => r.category === "closing");
+                              if (hasClosingReasons) openReasonDialog("closed");
+                              else void updateCsClosing("closed");
+                            }}
+                          >
+                            Tandai Closing
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={saving}
+                            onClick={() => void updateCsClosing("open")}
+                          >
+                            Batalkan Closing
+                          </Button>
+                        )}
+                        {effectiveClosing !== "lost" && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={saving}
+                            onClick={() => openReasonDialog("lost")}
+                          >
+                            Tidak Closing
+                          </Button>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 );
               })()}
+              {(order.cs_reason_label || order.cs_note) && (
+                <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-xs">
+                  {order.cs_reason_label && (
+                    <p className="font-medium text-foreground">
+                      Alasan:{" "}
+                      <span className="inline-flex items-center rounded-full border border-border bg-card px-2 py-0.5 text-xs">
+                        {order.cs_reason_label}
+                      </span>
+                    </p>
+                  )}
+                  {order.cs_note && (
+                    <p className="mt-1 text-muted-foreground">Catatan CS: {order.cs_note}</p>
+                  )}
+                </div>
+              )}
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  type="text"
+                  maxLength={500}
+                  aria-label="Catatan CS order"
+                  placeholder="Tambah / ubah catatan CS untuk order ini…"
+                  value={csNoteDraft}
+                  onChange={(e) => setCsNoteDraft(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={saving || csNoteDraft.trim() === (order.cs_note ?? "").trim()}
+                  onClick={() => void saveCsNoteOnly()}
+                >
+                  Simpan catatan
+                </Button>
+              </div>
               <CrmActionGroup
                 crmUrls={allCrmUrls}
                 orderId={order.id}
@@ -2094,6 +2252,86 @@ export function OrderDetail({
           </Card>
         </div>
       </div>
+      <Dialog open={closingDialogMode !== null} onOpenChange={(open) => { if (!open) setClosingDialogMode(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {closingDialogMode === "cancel"
+                ? `Batalkan ${order.order_number}`
+                : closingDialogMode === "lost"
+                  ? `Tandai Tidak Closing — ${order.order_number}`
+                  : `Tandai Closing — ${order.order_number}`}
+            </DialogTitle>
+            <DialogDescription>
+              Pilih alasan cepat (opsional) dan catatan agar histori CS tercatat rapi.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            {(() => {
+              const targetCategory: OrderReasonCategory =
+                closingDialogMode === "cancel"
+                  ? "cancel"
+                  : closingDialogMode === "lost"
+                    ? "lost"
+                    : "closing";
+              const matching = orderReasons.filter((r) => r.category === targetCategory);
+              if (matching.length === 0) {
+                return (
+                  <p className="text-xs text-muted-foreground">
+                    Belum ada daftar alasan untuk kategori ini. Kelola di Pengaturan → Anti-Spam &amp; Alasan Order.
+                  </p>
+                );
+              }
+              return (
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Pilih alasan cepat">
+                  {matching.map((item) => {
+                    const active = selectedReasonId === String(item.id);
+                    return (
+                      <Button
+                        key={item.id}
+                        type="button"
+                        size="sm"
+                        variant={active ? "default" : "outline"}
+                        onClick={() =>
+                          setSelectedReasonId((cur) => (cur === String(item.id) ? "none" : String(item.id)))
+                        }
+                      >
+                        {item.label}
+                      </Button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+            <label className="block space-y-1 text-sm">
+              <span className="block font-medium text-foreground">Catatan (opsional)</span>
+              <Textarea
+                maxLength={500}
+                placeholder="Tulis detail singkat bila diperlukan…"
+                value={dialogNote}
+                onChange={(e) => setDialogNote(e.target.value)}
+              />
+            </label>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setClosingDialogMode(null)}>
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant={closingDialogMode === "cancel" ? "destructive" : "default"}
+              disabled={saving}
+              onClick={() => void submitReasonDialog()}
+            >
+              {closingDialogMode === "cancel"
+                ? "Konfirmasi Batalkan Order"
+                : closingDialogMode === "lost"
+                  ? "Simpan Tidak Closing"
+                  : "Simpan Closing"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

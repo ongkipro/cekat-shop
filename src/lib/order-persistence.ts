@@ -32,6 +32,8 @@ export type PersistOrderInput = {
   metaRequestContext?: string;
   sourcePagePath?: string;
   sourceHost?: string | null;
+  /** Optional explicit CS assignment for admin manual orders (REQ-291). */
+  explicitCsAssignment?: CsAssignmentDecision | null;
 };
 
 /**
@@ -644,9 +646,12 @@ export async function persistOrder(
   const sourceHost = normalizeSourceHost(input.sourceHost);
 
   // Preserve the lead's CS assignment on checkout promotion (PRD A48 H6);
-  // assign fresh only when no CS was assigned yet. Fail-open for revenue.
+  // assign fresh only when no CS was assigned yet (or honor explicit admin CS
+  // selection on manual orders). Fail-open for revenue.
   let csAssignment: CsAssignmentDecision | null = null;
-  if (!abandonedOrder?.assigned_whatsapp_id) {
+  if (input.explicitCsAssignment !== undefined) {
+    csAssignment = input.explicitCsAssignment;
+  } else if (!abandonedOrder?.assigned_whatsapp_id) {
     try {
       csAssignment = await resolveCsAssignment(
         database,

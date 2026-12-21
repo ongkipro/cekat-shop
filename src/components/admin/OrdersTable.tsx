@@ -4,6 +4,7 @@ import { paymentInstructionHint } from "../../lib/order-instruction-hint";
 import { TrafficSourceBadge } from "./TrafficSourceBadge";
 import { CrmActionGroup } from "./CrmActionGroup";
 import { MengantarPushDialog, type MengantarPushResult } from "./MengantarPushDialog";
+import { ManualOrderDialog } from "./ManualOrderDialog";
 import type { MengantarPickupChoice } from "../../lib/mengantar-order";
 import type { OrderFollowUp } from "../../lib/order-follow-up";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -22,7 +23,11 @@ import {
   type EffectiveCsClosingStatus,
 } from "../../lib/order-cs-state";
 import { providerDispatchErrorText } from "../../lib/payment-dispatch-policy";
-import { SOURCE_SLUG_NONE_FILTER, SOURCE_SLUG_NONE_LABEL } from "../../lib/source-slug";
+import {
+  SOURCE_SLUG_MANUAL_FILTER,
+  SOURCE_SLUG_NONE_FILTER,
+  SOURCE_SLUG_NONE_LABEL,
+} from "../../lib/source-slug";
 import { buyerAreaLines } from "../../lib/province";
 import {
   AdminDateRangeFilter,
@@ -79,7 +84,9 @@ import {
   CreditCard,
   Megaphone,
   PanelsTopLeft,
+  PackagePlus,
   RotateCcw,
+  Tag,
   Users,
 } from "lucide-react";
 
@@ -133,6 +140,10 @@ export type OrderItem = {
   csClosingStatus?: CsClosingStatus | null;
   csClosedAt?: string | null;
   effectiveCsClosing?: EffectiveCsClosingStatus;
+  csReasonId?: number | null;
+  csReasonLabel?: string | null;
+  csReasonCategory?: string | null;
+  csNote?: string | null;
   assignedWhatsappId?: number | null;
   assignedCsName?: string | null;
   assignedWhatsappPhone?: string | null;
@@ -180,6 +191,10 @@ type OrderRow = {
   cs_closing_status?: string | null;
   cs_closed_at?: string | null;
   effective_cs_closing?: string | null;
+  cs_reason_id?: number | null;
+  cs_reason_label?: string | null;
+  cs_reason_category?: string | null;
+  cs_note?: string | null;
   assigned_whatsapp_id?: number | null;
   assigned_cs_name?: string | null;
   assigned_whatsapp_phone?: string | null;
@@ -271,6 +286,10 @@ export const mapOrder = (row: OrderRow): OrderItem => ({
           paymentStatus: row.payment_status,
           csClosingStatus: row.cs_closing_status,
         }),
+  csReasonId: row.cs_reason_id == null ? null : Number(row.cs_reason_id),
+  csReasonLabel: row.cs_reason_label || null,
+  csReasonCategory: row.cs_reason_category || null,
+  csNote: row.cs_note || null,
   assignedWhatsappId: row.assigned_whatsapp_id == null ? null : Number(row.assigned_whatsapp_id),
   assignedCsName: row.assigned_cs_name || null,
   assignedWhatsappPhone: row.assigned_whatsapp_phone || null,
@@ -325,7 +344,8 @@ function HighlightSearchMatch({
 }
 
 function CsStatusBadges({ order }: { order: OrderItem }) {
-  if (isOrderVoidForCs({ shippingStatus: order.shippingStatus })) return null;
+  const voidOrder = isOrderVoidForCs({ shippingStatus: order.shippingStatus });
+  if (voidOrder && !order.csReasonLabel) return null;
   const followed = hasCompletedFollowUp(order.followUps);
   const closing =
     order.effectiveCsClosing ??
@@ -336,7 +356,7 @@ function CsStatusBadges({ order }: { order: OrderItem }) {
     });
   return (
     <div className="flex flex-wrap items-center gap-1">
-      {order.followUps !== null && order.followUps !== undefined && (
+      {!voidOrder && order.followUps !== null && order.followUps !== undefined && (
         <span
           className={
             followed
@@ -347,17 +367,25 @@ function CsStatusBadges({ order }: { order: OrderItem }) {
           {followed ? "Sudah FU" : "Belum FU"}
         </span>
       )}
-      {closing === "closed" && (
+      {!voidOrder && closing === "closed" && (
         <span className="inline-flex items-center rounded-full bg-emerald-700 px-2 py-0.5 text-xs font-medium text-white">
           Closing
         </span>
       )}
-      {closing === "lost" && (
+      {!voidOrder && closing === "lost" && (
         <span className="inline-flex items-center rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
           Tidak Closing
         </span>
       )}
-      {order.assignedCsName && (
+      {order.csReasonLabel && (
+        <span
+          className="inline-flex max-w-[180px] items-center truncate rounded-full border border-border bg-muted/80 px-2 py-0.5 text-xs font-medium text-foreground"
+          title={order.csNote ? `${order.csReasonLabel} — ${order.csNote}` : order.csReasonLabel}
+        >
+          {order.csReasonLabel}
+        </span>
+      )}
+      {!voidOrder && order.assignedCsName && (
         <span
           className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground"
           title={order.assignedWhatsappPhone ? `WA CS: ${order.assignedWhatsappPhone}` : undefined}
@@ -365,7 +393,7 @@ function CsStatusBadges({ order }: { order: OrderItem }) {
           CS: {order.assignedCsName}
         </span>
       )}
-      {order.csAssignmentOverflow && (
+      {!voidOrder && order.csAssignmentOverflow && (
         <span
           className="inline-flex items-center rounded-full border border-rose-500/30 bg-rose-500/15 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-400"
           title="Semua kuota harian CS penuh saat order masuk (overflow)"
@@ -766,8 +794,11 @@ export function OrdersTable({
   const [followUpFilter, setFollowUpFilter] = useState(initialFilters.followUpFilter || "all");
   const [csClosingFilter, setCsClosingFilter] = useState(initialFilters.csClosingFilter || "all");
   const [assignedCsFilter, setAssignedCsFilter] = useState(initialFilters.assignedCsFilter || "all");
+  const [csReasonFilter, setCsReasonFilter] = useState(initialFilters.csReasonFilter || "all");
   const [sourceSlugOptions, setSourceSlugOptions] = useState<FilterOption<string>[] | null>(null);
+  const [reasonOptions, setReasonOptions] = useState<FilterOption<string>[] | null>(null);
   const [csOptions, setCsOptions] = useState<FilterOption<string>[] | null>(null);
+  const [manualOrderOpen, setManualOrderOpen] = useState(false);
   const [csMeta, setCsMeta] = useState({ unlinkedFallback: false, overflowCount: 0, canReassign: false });
   const [csCounts, setCsCounts] = useState({ unfollowed: 0, followed: 0, closed: 0 });
   const [page, setPage] = useState(1);
@@ -828,6 +859,7 @@ export function OrdersTable({
             followUpFilter,
             csClosingFilter,
             assignedCsFilter,
+            csReasonFilter,
           },
           page,
           !sourceSlugOptions,
@@ -853,6 +885,14 @@ export function OrdersTable({
             (payload.source_options as Array<{ value: string; label: string; count: number }>).map((option) => ({
               value: String(option.value),
               label: `${option.label} (${Number(option.count) || 0})`,
+            })),
+          );
+        }
+        if (Array.isArray(payload.reason_options)) {
+          setReasonOptions(
+            (payload.reason_options as Array<{ id: number; label: string; category: string }>).map((option) => ({
+              value: String(option.id),
+              label: option.label,
             })),
           );
         }
@@ -935,6 +975,7 @@ export function OrdersTable({
     followUpFilter,
     csClosingFilter,
     assignedCsFilter,
+    csReasonFilter,
   ]);
 
   // Keep the row's Belum FU / Sudah FU badge and quick-filter counts in sync
@@ -994,6 +1035,7 @@ export function OrdersTable({
     followUpFilter !== "all",
     csClosingFilter !== "all",
     assignedCsFilter !== "all",
+    csReasonFilter !== "all",
   ].filter(Boolean).length;
   const hasFilters =
     searchTerm.trim() !== "" ||
@@ -1004,7 +1046,8 @@ export function OrdersTable({
     sourceSlugFilter !== "all" ||
     followUpFilter !== "all" ||
     csClosingFilter !== "all" ||
-    assignedCsFilter !== "all";
+    assignedCsFilter !== "all" ||
+    csReasonFilter !== "all";
   const handleCsClosingChange = async (orderId: string, nextStatus: CsClosingStatus) => {
     setUpdatingOrderId(orderId);
     setUpdateNotice("");
@@ -1288,6 +1331,7 @@ export function OrdersTable({
     setFollowUpFilter("all");
     setCsClosingFilter("all");
     setAssignedCsFilter("all");
+    setCsReasonFilter("all");
     setPage(1);
   };
   const crmUrls = useMemo(
@@ -1711,9 +1755,11 @@ export function OrdersTable({
                 }}
                 options={[
                   { value: "all", label: "Semua halaman" },
+                  { value: SOURCE_SLUG_MANUAL_FILTER, label: "Pesanan manual" },
                   ...(sourceSlugOptions ?? []),
                   ...(sourceSlugFilter !== "all" &&
                   sourceSlugFilter !== SOURCE_SLUG_NONE_FILTER &&
+                  sourceSlugFilter !== SOURCE_SLUG_MANUAL_FILTER &&
                   !(sourceSlugOptions ?? []).some((option) => option.value === sourceSlugFilter)
                     ? [{ value: sourceSlugFilter, label: sourceSlugFilter }]
                     : []),
@@ -1721,6 +1767,24 @@ export function OrdersTable({
                 ]}
               />
             </FilterField>
+            {reasonOptions && reasonOptions.length > 0 && (
+              <FilterField label="Alasan order" htmlFor="filter-reason" size="sm">
+                <FilterSelect
+                  id="filter-reason"
+                  icon={Tag}
+                  value={csReasonFilter}
+                  onValueChange={(value) => {
+                    setCsReasonFilter(value);
+                    setPage(1);
+                  }}
+                  options={[
+                    { value: "all", label: "Semua alasan" },
+                    ...reasonOptions,
+                    { value: "none", label: "Tanpa alasan" },
+                  ]}
+                />
+              </FilterField>
+            )}
             {csOptions && csOptions.length > 0 && (
               <FilterField label="CS tertugas" htmlFor="filter-cs" size="sm">
                 <FilterSelect
@@ -1740,6 +1804,9 @@ export function OrdersTable({
               </FilterField>
             )}
             </div>
+            <Button type="button" onClick={() => setManualOrderOpen(true)}>
+              <PackagePlus aria-hidden="true" /> Pesanan Manual
+            </Button>
             <Button variant="outline" onClick={resetFilters} disabled={!hasFilters}>
               <RotateCcw aria-hidden="true" /> Reset
             </Button>
@@ -1757,6 +1824,7 @@ export function OrdersTable({
                     followUpFilter,
                     csClosingFilter,
                     assignedCsFilter,
+                    csReasonFilter,
                   },
                   1,
                   false,
@@ -2102,6 +2170,14 @@ export function OrdersTable({
           />
         )}
       </section>
+      <ManualOrderDialog
+        open={manualOrderOpen}
+        onOpenChange={setManualOrderOpen}
+        onCreated={() => {
+          setPage(1);
+          setRequestVersion((v) => v + 1);
+        }}
+      />
     </div>
   );
 }

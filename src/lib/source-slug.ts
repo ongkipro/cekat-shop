@@ -22,6 +22,10 @@ export const SOURCE_SLUG_HOME = "beranda";
 export const SOURCE_SLUG_NONE_LABEL = "(tidak tercatat)";
 /** The filter value that selects orders with no recorded source. */
 export const SOURCE_SLUG_NONE_FILTER = "__none__";
+/** Canonical source_page_path for admin manual orders (PRD A49, REQ-291 / review M8). */
+export const SOURCE_PAGE_PATH_MANUAL = "/admin/manual";
+/** Filter value that selects admin manual orders without colliding with LP slugs. */
+export const SOURCE_SLUG_MANUAL_FILTER = "__manual__";
 /** How much of a lead's page path is kept, matching the order routes. */
 export const SOURCE_PATH_MAX_LENGTH = 500;
 
@@ -157,14 +161,18 @@ export function sourceFacetStatement(database: D1Database, scope: "orders" | "le
   // lazy: an all-history GROUP BY, the same order as the list's own COUNT(*)
   // with no period. The list asks for it once per load, not per page; past
   // ~50k orders, narrow it to the selected period.
-  return database.prepare(`
-    SELECT source_slug AS slug, COUNT(*) AS count
-    FROM orders
-    WHERE ${status} AND source_slug IS NOT NULL
-    GROUP BY source_slug
-    ORDER BY count DESC, source_slug
-    LIMIT 50
-  `);
+  return database
+    .prepare(`
+      SELECT source_slug AS slug, COUNT(*) AS count
+      FROM orders
+      WHERE ${status}
+        AND source_slug IS NOT NULL
+        AND COALESCE(source_page_path, '') <> ?
+      GROUP BY source_slug
+      ORDER BY count DESC, source_slug
+      LIMIT 50
+    `)
+    .bind(SOURCE_PAGE_PATH_MANUAL);
 }
 
 /**
@@ -178,8 +186,22 @@ export function sourceSlugPredicate(
 ): { sql: string; params: string[] } | null {
   const slug = String(value ?? "").trim();
   if (!slug || slug === "all") return null;
-  if (slug === SOURCE_SLUG_NONE_FILTER) return { sql: `${column} IS NULL`, params: [] };
-  return { sql: `${column} = ?`, params: [slug.slice(0, SOURCE_SLUG_MAX_LENGTH)] };
+  const pathColumn = column.endsWith(".source_slug")
+    ? `${column.slice(0, -".source_slug".length)}.source_page_path`
+    : "source_page_path";
+  if (slug === SOURCE_SLUG_MANUAL_FILTER) {
+    return { sql: `${pathColumn} = ?`, params: [SOURCE_PAGE_PATH_MANUAL] };
+  }
+  if (slug === SOURCE_SLUG_NONE_FILTER) {
+    return {
+      sql: `(${column} IS NULL AND COALESCE(${pathColumn}, '') <> ?)`,
+      params: [SOURCE_PAGE_PATH_MANUAL],
+    };
+  }
+  return {
+    sql: `(${column} = ? AND COALESCE(${pathColumn}, '') <> ?)`,
+    params: [slug.slice(0, SOURCE_SLUG_MAX_LENGTH), SOURCE_PAGE_PATH_MANUAL],
+  };
 }
 
 export type SourceFilterOption = { value: string; label: string; count: number };

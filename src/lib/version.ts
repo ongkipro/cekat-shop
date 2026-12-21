@@ -61,6 +61,6 @@ export const CMS_VERSION: CmsVersionInfo = {
   // mobile order button, deploy builds before upload (BUILD-LOG 2026-10-11).
   releaseTag: "2026.11-signal",
   coreEngine: "Astro 7 SSR + Cloudflare Workers",
-  schemaVersion: 86,
+  schemaVersion: 87,
   lastUpdated: "2026-11-10",
 };

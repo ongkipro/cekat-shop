@@ -1,0 +1,19 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import AdminPageHeader from '../../../components/admin/AdminPageHeader.astro';
+import AntiSpamSettings from '../../../components/admin/AntiSpamSettings';
+
+export const prerender = false;
+---
+
+<AdminLayout title="Anti-Spam & Alasan Order" activeMenu="settings">
+  <div class="space-y-6">
+    <AdminPageHeader
+      title="Anti-Spam Checkout & Alasan Order"
+      description="Atur batas alamat, rate-limit checkout, daftar nomor HP yang diblokir, serta pilihan alasan cepat untuk Closing, Tidak Closing, dan Batal."
+      backHref="/admin/settings"
+      backLabel="Pengaturan"
+    />
+    <AntiSpamSettings client:load />
+  </div>
+</AdminLayout>

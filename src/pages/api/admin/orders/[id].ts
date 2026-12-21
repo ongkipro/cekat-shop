@@ -43,6 +43,10 @@ import {
   isCsClosingStatus,
   isOrderVoidForCs,
 } from '../../../../lib/order-cs-state.ts';
+import {
+  sanitizeOrderCsNote,
+  validateOrderReasonForTransition,
+} from '../../../../lib/order-reasons.ts';
 import { isOrderInCsScope, resolveCsScope } from '../../../../lib/cs-scope.ts';
 import { formatWhatsappDisplay } from '../../../../lib/whatsapp-numbers.ts';
 import {
@@ -65,8 +69,10 @@ const SHIPPING_STATUSES = ['pending', 'processing', 'shipped', 'delivered', 'ret
 const PAID_STATUSES = new Set(['paid', 'settled', 'success']);
 
 type OrderUpdatePayload = {
-  action?: 'dispatch-order' | 'refresh-scoring' | 'push-kelola' | 'switch-payment' | 'release-dispatch-unknown' | 'link-accepted-dispatch' | 'set-cs-closing' | 'reassign-cs';
+  action?: 'dispatch-order' | 'refresh-scoring' | 'push-kelola' | 'switch-payment' | 'release-dispatch-unknown' | 'link-accepted-dispatch' | 'set-cs-closing' | 'set-cs-note' | 'reassign-cs';
   cs_closing_status?: string;
+  cs_reason_id?: number | string | null;
+  cs_note?: string | null;
   whatsapp_number_id?: number | string | null;
   /** `switch-payment`: the prepaid method (src/lib/payment-switch.ts). */
   switch_payment?: unknown;
@@ -121,6 +127,10 @@ type OrderRow = {
   cs_closing_status: string | null;
   cs_closed_at: string | null;
   effective_cs_closing: string | null;
+  cs_reason_id: number | null;
+  cs_reason_label: string | null;
+  cs_reason_category: string | null;
+  cs_note: string | null;
   assigned_whatsapp_id: number | null;
   assigned_cs_id: number | null;
   assigned_cs_name: string | null;
@@ -224,6 +234,10 @@ async function loadOrder(database: D1Database, rawOrderKey: string) {
       o.cs_closing_status,
       o.cs_closed_at,
       ${effectiveCsClosingSql('o')} AS effective_cs_closing,
+      o.cs_reason_id,
+      r.label AS cs_reason_label,
+      r.category AS cs_reason_category,
+      o.cs_note,
       o.assigned_whatsapp_id,
       o.assigned_cs_id,
       o.assigned_cs_name,
@@ -254,6 +268,7 @@ async function loadOrder(database: D1Database, rawOrderKey: string) {
     FROM orders o
     LEFT JOIN warehouses w ON w.id = o.warehouse_id
     LEFT JOIN pickup_schedules ps ON ps.id = o.pickup_schedule_id
+    LEFT JOIN order_reasons r ON r.id = o.cs_reason_id
     WHERE o.shipping_status <> 'abandoned'
       AND (
         o.order_number = ?
@@ -395,6 +410,10 @@ export const GET: APIRoute = async ({ params, locals, url }) => {
             stockRestoredAt: order.stock_restored_at,
             csClosingStatus: order.cs_closing_status,
           }),
+        cs_reason_id: order.cs_reason_id == null ? null : Number(order.cs_reason_id),
+        cs_reason_label: order.cs_reason_label ?? null,
+        cs_reason_category: order.cs_reason_category ?? null,
+        cs_note: order.cs_note ?? null,
         assigned_whatsapp_id: order.assigned_whatsapp_id == null ? null : Number(order.assigned_whatsapp_id),
         assigned_cs_id: order.assigned_cs_id == null ? null : Number(order.assigned_cs_id),
         assigned_cs_name: order.assigned_cs_name ?? null,
@@ -591,9 +610,9 @@ export const PATCH: APIRoute = async ({ params, request, locals }) => {
         },
       });
     }
-    // Orthogonal CS closing marker (PRD A48, REQ-282, ADR-039): written ONLY
-    // here, never mutating payment_status, shipping_status, order-lifecycle,
-    // or Meta CAPI Purchase.
+    // Orthogonal CS closing marker (PRD A48, REQ-282, ADR-039; extended with
+    // structured reason & CS note in PRD A49, REQ-292): written ONLY here,
+    // never mutating payment_status, shipping_status, order-lifecycle, or CAPI.
     if (action === 'set-cs-closing') {
       if (!isCsClosingStatus(body.cs_closing_status)) {
         return jsonError('Status closing CS harus open, closed, atau lost.', 400);
@@ -602,17 +621,58 @@ export const PATCH: APIRoute = async ({ params, request, locals }) => {
         return jsonError('Pesanan batal atau retur tidak dapat diubah status closing-nya.', 409);
       }
       const nextClosing = body.cs_closing_status;
-      const closedAt = nextClosing === 'closed' ? new Date().toISOString() : null;
+      const expectedCategory = nextClosing === 'closed' ? 'closing' : nextClosing === 'lost' ? 'lost' : null;
+      const nowIso = new Date().toISOString();
+      const closedAt = nextClosing === 'closed' ? nowIso : null;
+
+      // Build optional SET clauses dynamically so omitted `cs_note` or
+      // `cs_reason_id` never overwrites concurrent CS note edits (review B2),
+      // while keeping `SET cs_closing_status = ?` explicit for ADR-039 checks.
+      const extraClauses: string[] = [];
+      const setParams: Array<string | number | null> = [nextClosing, closedAt, nowIso];
+
+      let nextReasonId: number | null = current.cs_reason_id ?? null;
+      let nextReasonLabel: string | null = current.cs_reason_label ?? null;
+      if (nextClosing === 'open') {
+        nextReasonId = null;
+        nextReasonLabel = null;
+        extraClauses.push('cs_reason_id = ?');
+        setParams.push(null);
+      } else if (body.cs_reason_id !== undefined) {
+        const reasonCheck = await validateOrderReasonForTransition(
+          db,
+          body.cs_reason_id,
+          nextClosing === 'closed' ? ['closing'] : ['lost'],
+        );
+        if (!reasonCheck.ok) return jsonError(reasonCheck.error, 400);
+        nextReasonId = reasonCheck.reasonId;
+        nextReasonLabel = reasonCheck.label;
+        extraClauses.push('cs_reason_id = ?');
+        setParams.push(nextReasonId);
+      } else if (current.cs_reason_id && current.cs_reason_category !== expectedCategory) {
+        nextReasonId = null;
+        nextReasonLabel = null;
+        extraClauses.push('cs_reason_id = ?');
+        setParams.push(null);
+      }
+
+      let nextNote: string | null = current.cs_note ?? null;
+      if (body.cs_note !== undefined) {
+        nextNote = sanitizeOrderCsNote(body.cs_note);
+        extraClauses.push('cs_note = ?');
+        setParams.push(nextNote);
+      }
+      const extraSetSql = extraClauses.length ? `, ${extraClauses.join(', ')}` : '';
+
       const result = await db
         .prepare(
           `UPDATE orders
-              SET cs_closing_status = ?,
-                  cs_closed_at = ?
+              SET cs_closing_status = ?, cs_closed_at = ?, updated_at = ?${extraSetSql}
             WHERE id = ?
               AND stock_restored_at IS NULL
               AND shipping_status NOT IN ('cancelled', 'returned')`,
         )
-        .bind(nextClosing, closedAt, current.id)
+        .bind(...setParams, current.id)
         .run();
       if (!result.meta?.changes) {
         return jsonError('Status order baru saja berubah. Muat ulang halaman.', 409);
@@ -652,6 +712,30 @@ export const PATCH: APIRoute = async ({ params, request, locals }) => {
           cs_closing_status: nextClosing,
           cs_closed_at: closedAt,
           effective_cs_closing: effective,
+          cs_reason_id: nextReasonId,
+          cs_reason_label: nextReasonLabel,
+          cs_note: nextNote,
+        },
+      });
+    }
+    // Note-only update (review A3/A4): reasons stay strictly bound to their
+    // state transitions (`set-cs-closing` and `cancelled`) so an order cannot
+    // receive a contradictory reason category or lose its note on partial input.
+    if (action === 'set-cs-note') {
+      if (body.cs_note === undefined) {
+        return jsonError('Catatan CS wajib disertakan.', 400);
+      }
+      const nextNote = sanitizeOrderCsNote(body.cs_note);
+      const nowIso = new Date().toISOString();
+      await db
+        .prepare('UPDATE orders SET cs_note = ?, updated_at = ? WHERE id = ?')
+        .bind(nextNote, nowIso, current.id)
+        .run();
+      return jsonOk({
+        message: `Catatan CS ${current.order_number} disimpan.`,
+        data: {
+          id: current.id,
+          cs_note: nextNote,
         },
       });
     }
@@ -1015,6 +1099,18 @@ export const PATCH: APIRoute = async ({ params, request, locals }) => {
     } else {
       if (nextPaymentStatus !== undefined) addAssignment('payment_status', resolvedPaymentStatus);
       if (nextShippingStatus !== undefined) addAssignment('shipping_status', resolvedShippingStatus);
+      if (nextShippingStatus === 'cancelled') {
+        if (body.cs_reason_id !== undefined) {
+          const reasonCheck = await validateOrderReasonForTransition(db, body.cs_reason_id, ['cancel']);
+          if (!reasonCheck.ok) return jsonError(reasonCheck.error, 400);
+          addAssignment('cs_reason_id', reasonCheck.reasonId);
+        } else if (current.cs_reason_id && current.cs_reason_category !== 'cancel') {
+          addAssignment('cs_reason_id', null);
+        }
+        if (body.cs_note !== undefined) {
+          addAssignment('cs_note', sanitizeOrderCsNote(body.cs_note));
+        }
+      }
     }
 
 

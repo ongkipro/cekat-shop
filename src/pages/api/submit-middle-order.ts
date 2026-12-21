@@ -24,6 +24,10 @@ import {
   OrderInputError,
   persistOrder,
 } from "../../lib/order-persistence";
+import {
+  checkCheckoutAntiSpam,
+  loadCheckoutAntiSpamConfig,
+} from "../../lib/checkout-antispam";
 
 export const prerender = false;
 
@@ -39,11 +43,13 @@ const json = (
 
 export const POST: APIRoute = async ({ request, locals }) => {
   const clientIp = getClientIp(request.headers);
+  const runtimeDb = getRuntimeEnv(locals)?.OMS_DB as D1Database | undefined;
+  const antiSpam = await loadCheckoutAntiSpamConfig(runtimeDb);
   const rateLimit = await checkRateLimit(
-    getRuntimeEnv(locals)?.OMS_DB as D1Database | undefined,
+    runtimeDb,
     `submit-middle-order:${clientIp}`,
-    10,
-    60_000,
+    antiSpam.rateLimitMax,
+    antiSpam.rateLimitWindowMin * 60_000,
   );
   if (!rateLimit.allowed) {
     return json(
@@ -122,15 +128,33 @@ export const POST: APIRoute = async ({ request, locals }) => {
       },
       422,
     );
-  if (address.length < 10 || address.length > 500)
+  if (address.length > 500)
     return json(
       {
         success: false,
-        error: "Alamat lengkap harus berisi 10-500 karakter",
+        error: `Alamat lengkap harus berisi ${antiSpam.minAddressChars}-500 karakter`,
         code: "VALIDATION_ERROR",
       },
       422,
     );
+  const antiSpamCheck = await checkCheckoutAntiSpam(runtimeDb, {
+    address,
+    customerPhone,
+    config: antiSpam,
+  });
+  if (!antiSpamCheck.allowed) {
+    if (antiSpamCheck.code === "ORDER_REJECTED") {
+      console.warn("checkout-phone-blocked", { path: "submit-middle-order" });
+    }
+    return json(
+      {
+        success: false,
+        error: antiSpamCheck.error,
+        code: antiSpamCheck.code,
+      },
+      antiSpamCheck.status,
+    );
+  }
   if (!variantKey || variantKey.length > 120)
     return json(
       {

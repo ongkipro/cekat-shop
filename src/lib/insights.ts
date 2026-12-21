@@ -23,6 +23,7 @@ import {
 } from "./cs-sla.ts";
 import { getProvinceName, normalizeProvinceCode } from "./province.ts";
 import {
+  SOURCE_PAGE_PATH_MANUAL,
   SOURCE_SLUG_NONE_LABEL,
   sourceLabelsFromRows,
   sourceLabelsStatement,
@@ -179,9 +180,10 @@ export function landingStatements(database: D1Database, period: InsightsPeriod) 
           SUM(CASE WHEN ${order} AND shipping_status = 'returned' THEN 1 ELSE 0 END) AS returned
         FROM orders
         WHERE ${range.sql}
+          AND COALESCE(source_page_path, '') <> ?
         GROUP BY source_slug, channel`,
       )
-      .bind(...range.params),
+      .bind(...range.params, SOURCE_PAGE_PATH_MANUAL),
     // The whole catalogue, not the slugs above: they are not known until the
     // batch returns, and the catalogue is bounded where order history is not.
     sourceLabelsStatement(database),

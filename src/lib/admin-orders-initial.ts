@@ -19,6 +19,7 @@ export type OrderListFilters = {
   followUpFilter?: string;
   csClosingFilter?: string;
   assignedCsFilter?: string;
+  csReasonFilter?: string;
 };
 
 /** The filters a deep link opens the list under. */
@@ -33,6 +34,7 @@ export function initialOrderListFilters(pageQuery: URLSearchParams): OrderListFi
     followUpFilter: pageQuery.get("follow_up") || "all",
     csClosingFilter: pageQuery.get("cs_closing") || "all",
     assignedCsFilter: pageQuery.get("assigned_whatsapp_id") || "all",
+    csReasonFilter: pageQuery.get("cs_reason_id") || "all",
   };
 }
 
@@ -56,6 +58,9 @@ export function orderListQuery(filters: OrderListFilters, page: number, withSour
   if (filters.csClosingFilter && filters.csClosingFilter !== "all") query.set("cs_closing", filters.csClosingFilter);
   if (filters.assignedCsFilter && filters.assignedCsFilter !== "all") {
     query.set("assigned_whatsapp_id", filters.assignedCsFilter);
+  }
+  if (filters.csReasonFilter && filters.csReasonFilter !== "all") {
+    query.set("cs_reason_id", filters.csReasonFilter);
   }
   if (withSourceOptions) query.set("source_options", "1");
   return query;

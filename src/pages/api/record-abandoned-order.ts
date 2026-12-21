@@ -11,6 +11,10 @@ import {
 } from '../../lib/rate-limit.ts';
 import { sourcePathFromReferer } from '../../lib/source-slug.ts';
 import { isValidWa62, normalizePhone } from '../../lib/validation.ts';
+import {
+  BLOCKED_PHONE_REJECT_MESSAGE,
+  isPhoneBlocked,
+} from '../../lib/checkout-antispam.ts';
 
 export const POST: APIRoute = async ({ request, locals }) => {
   const runtime = getRuntimeEnv(locals);
@@ -80,6 +84,12 @@ export const POST: APIRoute = async ({ request, locals }) => {
   }
   if (!isValidWa62(customerPhone)) {
     return jsonError('Nomor WhatsApp tidak valid.', 400);
+  }
+  if (await isPhoneBlocked(database as D1Database, customerPhone)) {
+    console.warn('checkout-phone-blocked', { path: 'record-abandoned-order' });
+    return jsonError(BLOCKED_PHONE_REJECT_MESSAGE, 403, {
+      code: 'ORDER_REJECTED',
+    });
   }
 
   const numericTotalAmount = Number(body.total_amount);

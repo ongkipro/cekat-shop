@@ -37,6 +37,10 @@ import {
   type AutoLarisPaymentRecord,
 } from "../../lib/autolaris-payment";
 import { autoLarisOrderRailGap, getProviderConfig } from "../../lib/provider-config";
+import {
+  checkCheckoutAntiSpam,
+  loadCheckoutAntiSpamConfig,
+} from "../../lib/checkout-antispam";
 import { normalizePhone } from "../../lib/validation";
 
 export const prerender = false;
@@ -53,11 +57,13 @@ const json = (
 
 export const POST: APIRoute = async ({ request, locals }) => {
   const clientIp = getClientIp(request.headers);
+  const database = getRuntimeEnv(locals)?.OMS_DB as D1Database | undefined;
+  const antiSpam = await loadCheckoutAntiSpamConfig(database);
   const rateLimit = await checkRateLimit(
-    getRuntimeEnv(locals)?.OMS_DB as D1Database | undefined,
+    database,
     `submit-order:${clientIp}`,
-    10,
-    60_000,
+    antiSpam.rateLimitMax,
+    antiSpam.rateLimitWindowMin * 60_000,
   );
   if (!rateLimit.allowed) {
     return json(
@@ -112,7 +118,6 @@ export const POST: APIRoute = async ({ request, locals }) => {
   }
   const data = parsed.data;
   const customerPhone = normalizePhone(data.customer_phone);
-  const database = getRuntimeEnv(locals)?.OMS_DB as D1Database | undefined;
   if (!database?.prepare) {
     return json(
       {
@@ -121,6 +126,24 @@ export const POST: APIRoute = async ({ request, locals }) => {
         code: "DATABASE_UNAVAILABLE",
       },
       503,
+    );
+  }
+  const antiSpamCheck = await checkCheckoutAntiSpam(database, {
+    address: data.address,
+    customerPhone,
+    config: antiSpam,
+  });
+  if (!antiSpamCheck.allowed) {
+    if (antiSpamCheck.code === "ORDER_REJECTED") {
+      console.warn("checkout-phone-blocked", { path: "submit-order" });
+    }
+    return json(
+      {
+        success: false,
+        error: antiSpamCheck.error,
+        code: antiSpamCheck.code,
+      },
+      antiSpamCheck.status,
     );
   }
   const disabledProvinceCodes =

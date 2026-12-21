@@ -100,6 +100,7 @@ export function orderListFilter(searchParams: URLSearchParams):
   const followUpFilter = String(searchParams.get("follow_up") || "all").trim().toLowerCase();
   const csClosingFilter = String(searchParams.get("cs_closing") || "all").trim().toLowerCase();
   const assignedWaFilter = String(searchParams.get("assigned_whatsapp_id") || "all").trim().toLowerCase();
+  const csReasonFilter = String(searchParams.get("cs_reason_id") || "all").trim().toLowerCase();
   if (!includes(ORDER_LIST_SHIPPING_FILTERS, shippingStatus)) {
     return { ok: false, status: 400, error: "Filter status pengiriman tidak valid." };
   }
@@ -118,6 +119,13 @@ export function orderListFilter(searchParams: URLSearchParams):
     !/^\d+$/.test(assignedWaFilter)
   ) {
     return { ok: false, status: 400, error: "Filter CS tidak valid." };
+  }
+  if (
+    csReasonFilter !== "all" &&
+    csReasonFilter !== "none" &&
+    !/^[1-9]\d*$/.test(csReasonFilter)
+  ) {
+    return { ok: false, status: 400, error: "Filter alasan order tidak valid." };
   }
   const period = periodPredicate(searchParams, "created_at");
   if (!period.ok) return period;
@@ -185,6 +193,12 @@ export function orderListFilter(searchParams: URLSearchParams):
   } else if (assignedWaFilter !== "all") {
     parts.push("assigned_whatsapp_id = ?");
     params.push(Number(assignedWaFilter));
+  }
+  if (csReasonFilter === "none") {
+    parts.push("cs_reason_id IS NULL");
+  } else if (csReasonFilter !== "all") {
+    parts.push("cs_reason_id = ?");
+    params.push(Number(csReasonFilter));
   }
   return { ok: true, parts, params, statusPart, statusParam, csPartIndices, csParamIndices };
 }
