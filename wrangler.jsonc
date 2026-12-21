@@ -74,14 +74,14 @@
   "kv_namespaces": [
     {
       "binding": "SESSION",
-      "id": "fd8ccbdd828c414e8b2d4c3f37dda08b"
+      "id": "a90de2b5316d4d3b99070cf127ba15ce"
     }
   ],
   "d1_databases": [
     {
       "binding": "OMS_DB",
       "database_name": "cekat-shop-d1",
-      "database_id": "ccb31bf0-473d-49b7-911d-c6259c3eec21",
+      "database_id": "58a4b525-d506-4d4d-9e6e-77343ad2384a",
       "migrations_dir": "src/db/migrations"
     }
   ],
