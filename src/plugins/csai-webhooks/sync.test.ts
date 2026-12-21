@@ -70,7 +70,12 @@ function createTestStore() {
           return { results: sqlite.prepare(sql).all(...(bound as never[])) };
         },
         async run() {
-          const info = sqlite.prepare(sql).run(...(bound as never[]));
+          const statement = sqlite.prepare(sql);
+          if (statement.columns().length) {
+            const results = statement.all(...(bound as never[]));
+            return { success: true, results, meta: { changes: results.length } };
+          }
+          const info = statement.run(...(bound as never[]));
           return {
             success: true,
             meta: { changes: Number(info.changes), last_row_id: Number(info.lastInsertRowid) },
@@ -410,6 +415,7 @@ test("REQ-295 echo prevention & admin API RBAC: REQ-297 emits changed_by='integr
     locals: { runtimeEnv: { OMS_DB: database }, cfContext } as never,
   });
   assert.equal(opsRes.ok, true);
+  assert.equal(opsRes.replayed, false);
   await Promise.all(pendingTasks.splice(0));
 
   // 2. Admin UI operator click -> changed_by: "operator"

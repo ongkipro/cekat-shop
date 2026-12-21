@@ -271,7 +271,7 @@ export async function applyOpsOrderCsClosing(params: {
     updated_at: nowIso,
   };
   const serialized = serializeOpsOrder(updatedRow, { pii: params.pii });
-  const rawBody = JSON.stringify({ success: true, data: serialized });
+  const responseTemplate = JSON.stringify({ success: true, data: serialized });
 
   // Build atomic SQL guard: enforces optimistic lock (`expected_previous_status`)
   // and void exclusion inside the same D1 transaction, and inserts the
@@ -285,9 +285,9 @@ export async function applyOpsOrderCsClosing(params: {
     updateBinds.push(bodyParsed.expectedPreviousStatus);
   }
 
-  let ledgerInserted = false;
+  let rawBody: string | undefined;
   try {
-    const batchResults = await params.database.batch([
+    const batchResults = await params.database.batch<{ response_body: string }>([
       params.database
         .prepare(
           `DELETE FROM ops_idempotency_keys
@@ -308,35 +308,31 @@ export async function applyOpsOrderCsClosing(params: {
               AND shipping_status NOT IN ('cancelled', 'returned', 'abandoned')${expectedClause}`,
         )
         .bind(...updateBinds),
+      // Keep adjacent to UPDATE: changes() counts its direct rows, not trigger
+      // writes. Migration 0075 can restamp updated_at, so read it after triggers
+      // and return the exact receipt that a retry will see.
       params.database
         .prepare(
           `INSERT INTO ops_idempotency_keys
              (api_key_id, operation, idempotency_key, request_hash, response_status, response_body, created_at, expires_at)
-           SELECT ?, ?, ?, ?, 200, ?, ?, ?
-            WHERE EXISTS (
-              SELECT 1 FROM orders
-               WHERE id = ?
-                 AND updated_at = ?
-                 AND cs_closing_status = ?
-                 AND stock_restored_at IS NULL
-                 AND shipping_status NOT IN ('cancelled', 'returned', 'abandoned')
-            )`,
+           SELECT ?, ?, ?, ?, 200, json_set(?, '$.data.updated_at', updated_at), ?, ?
+             FROM orders
+            WHERE id = ? AND changes() = 1
+           RETURNING response_body`,
         )
         .bind(
           params.apiKeyId,
           OPS_CS_CLOSING_OPERATION,
           keyParsed.key,
           requestHash,
-          rawBody,
+          responseTemplate,
           nowIso,
           expiresAt,
           row.id,
-          nowIso,
-          nextClosing,
         ),
     ]);
 
-    ledgerInserted = Number(batchResults[2]?.meta?.changes ?? 0) === 1;
+    rawBody = batchResults[2].results[0]?.response_body;
   } catch (error) {
     // Handle concurrent duplicate race cleanly via the unique PK on ops_idempotency_keys.
     const raced = await readActiveIdempotency(
@@ -364,7 +360,7 @@ export async function applyOpsOrderCsClosing(params: {
     throw error;
   }
 
-  if (!ledgerInserted) {
+  if (!rawBody) {
     // Either a genuine duplicate won a race or the order transitioned before our batch.
     const raced = await readActiveIdempotency(
       params.database,

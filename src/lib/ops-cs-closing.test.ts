@@ -4,7 +4,7 @@ import { registerHooks } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { hashApiKeySecret } from "./developer-api-keys.ts";
-import { purgeExpiredOpsIdempotencyKeys } from "./ops-cs-closing.ts";
+import { applyOpsOrderCsClosing, purgeExpiredOpsIdempotencyKeys } from "./ops-cs-closing.ts";
 import { splitMigrationStatements } from "./schema-version.ts";
 
 const resolver = registerHooks({
@@ -52,7 +52,12 @@ function createStore() {
           return { results: sqlite.prepare(sql).all(...(values as never[])) };
         },
         async run() {
-          const info = sqlite.prepare(sql).run(...(values as never[]));
+          const statement = sqlite.prepare(sql);
+          if (statement.columns().length) {
+            const results = statement.all(...(values as never[]));
+            return { success: true, results, meta: { changes: results.length } };
+          }
+          const info = statement.run(...(values as never[]));
           return {
             success: true,
             meta: { changes: Number(info.changes), last_row_id: Number(info.lastInsertRowid) },
@@ -218,6 +223,53 @@ test("REQ-296: Ops orders read includes source_host, derived cs block, cs_closin
   const invalid = await listByStatus("cs_closing_status=bogus");
   assert.equal(invalid.status, 400);
   assert.equal(invalid.body.error.code, "FILTER_INVALID");
+});
+
+test("REQ-297: a same-millisecond close replays the receipt with the timestamp stamped by 0075", async (t) => {
+  const { sqlite, database, addOrder, addKey } = createStore();
+  t.after(() => sqlite.close());
+  await addKey("writer", "ops:orders:write");
+  const now = new Date("2025-01-01T00:00:00.000Z");
+  const order = addOrder({ updated_at: now.toISOString() });
+  const close = () => applyOpsOrderCsClosing({
+    database, apiKeyId: 1, pii: false, orderNumber: order.order_number, now,
+    idempotencyKeyHeader: "same-ms",
+    body: { cs_closing_status: "closed", expected_previous_status: "open" },
+  });
+  const first = await close();
+  const saved = sqlite.prepare("SELECT cs_closing_status, updated_at FROM orders WHERE id = ?").get(order.id)!;
+  assert.equal(saved.cs_closing_status, "closed");
+  assert.notEqual(saved.updated_at, now.toISOString());
+  assert.equal(first.status, 200);
+  assert.ok(first.ok && !first.replayed);
+  assert.equal(JSON.parse(first.rawBody).data.updated_at, saved.updated_at);
+  const receipts = sqlite.prepare("SELECT response_body FROM ops_idempotency_keys").all();
+  assert.equal(receipts.length, 1);
+  assert.equal(receipts[0].response_body, first.rawBody);
+  assert.deepEqual(await close(), { ...first, replayed: true });
+});
+
+test("REQ-297: a competing close with the same timestamp cannot satisfy a stale write guard", async (t) => {
+  const { sqlite, database, addOrder, addKey } = createStore();
+  t.after(() => sqlite.close());
+  await addKey("writer", "ops:orders:write");
+  const order = addOrder({ updated_at: "2025-01-01T00:00:00.000Z" });
+  const now = new Date("2025-01-01T00:00:01.000Z");
+  const batch = database.batch.bind(database);
+  database.batch = (statements) => {
+    sqlite.prepare("UPDATE orders SET cs_closing_status = 'closed', cs_closed_at = ?, updated_at = ? WHERE id = ?")
+      .run(now.toISOString(), now.toISOString(), order.id);
+    return batch(statements);
+  };
+  const outcome = await applyOpsOrderCsClosing({
+    database,
+    apiKeyId: 1, pii: false, orderNumber: order.order_number, now,
+    idempotencyKeyHeader: "lost-race",
+    body: { cs_closing_status: "closed", expected_previous_status: "open" },
+  });
+  assert.equal(outcome.status, 409);
+  assert.ok(!outcome.ok && outcome.code === "STATUS_CONFLICT");
+  assert.equal(sqlite.prepare("SELECT 1 FROM ops_idempotency_keys").get(), undefined);
 });
 
 test("REQ-297: PATCH /api/ops/v1/orders/{number}/cs-closing enforces scope, idempotency, conflict checks, and ADR-039 isolation", async (t) => {
@@ -386,7 +438,6 @@ test("REQ-297: PATCH /api/ops/v1/orders/{number}/cs-closing enforces scope, idem
 
   // 11. R3 Blocker #2 regression: atomic optimistic lock refuses raced void/status transition without writing forged 200 ledger row
   const raceOrder = addOrder({ shipping_status: "pending", cs_closing_status: null });
-  const { applyOpsOrderCsClosing } = await import("./ops-cs-closing.ts");
   let raceInjected = false;
   const racingDb = {
     prepare(sql: string) {
