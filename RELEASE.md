@@ -11,6 +11,7 @@ This document is the single owner of how a change reaches production. It replace
 - Domains: `cekat.shop`, `www.cekat.shop` (custom domains declared in `wrangler.jsonc` `routes`).
 - Remotes: `origin` = this install's repository; `product` = AdsBookCMS, push disabled. Update by `git fetch product && git merge product/main` (§7).
 - Deploy by hand with `npm run deploy`; no push deploy workflow.
+- Cloudflare account: **Olando** (`6d2e1dceaca44bccc9dd50face79a924`), moved from "ongkiardiansyah Main" on 2026-12-21; `account_id` is pinned in `wrangler.jsonc`. Pre-move D1 export and R2 copy: `/data/backups/cekat-shop-move-20261220/` (device-local). The old account's Worker, D1, KV and R2 stay until the owner approves deleting them.
 
 ---
 

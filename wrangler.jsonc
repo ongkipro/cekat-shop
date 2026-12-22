@@ -26,6 +26,8 @@
   // Unique within the Cloudflare account. The button lets the operator rename
   // it; the default is a real, deployable name rather than a placeholder.
   "name": "cekat-shop",
+  // Olando. The login has eight accounts; pinning stops a deploy landing in another one.
+  "account_id": "6d2e1dceaca44bccc9dd50face79a924",
   "main": "./src/worker.ts",
 
 
