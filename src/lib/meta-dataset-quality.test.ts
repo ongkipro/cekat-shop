@@ -205,7 +205,7 @@ test("store counts stop at the window edge and distinguish SQLite's text-date tr
 });
 
 /**
- * beranda-tani, 2026-12-02: Meta's count beside the store's outbox counted
+ * One store, 2026-12-02: Meta's count beside the store's outbox counted
  * over 7, 14 and 30 days. InitiateCheckout, AddToCart and ViewContent have no
  * other sender, so the right window is the one that calls them matching while
  * still flagging Purchase and PageView. 1.12.1 used 7 and flagged all five.

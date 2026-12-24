@@ -1093,8 +1093,6 @@ for the events no other source sends. Re-read on 2026-12-02 after 1.12.1:
 | InitiateCheckout | 604 | 319 | 606 | 1,154 |
 | AddToCart | 909 | 508 | 935 | 1,836 |
 | ViewContent | 20,905 | 12,172 | 20,871 | 37,664 |
-| Purchase | 5,721 | 248 | 489 | 905 |
-| PageView | 86,723 | 12,780 | 22,081 | 39,864 |
 
 1.12.1 (#201) followed the docs and counted seven days, which flagged all
 five events, three of them falsely. 1.12.2 counts 14 again

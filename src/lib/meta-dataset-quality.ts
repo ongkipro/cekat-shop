@@ -31,7 +31,7 @@ export const STORE_SERVER_EVENTS = [
 /**
  * The store window that matches Meta's `event_delay.total_events`, measured,
  * not read from the docs. Meta documents that field as the last seven days,
- * but on beranda-tani (2026-12-02, read twice) the three events that no other
+ * but on one store (2026-12-02, read twice) the three events that no other
  * source sends matched the store's 14-day count and not its 7- or 30-day one:
  *
  *   InitiateCheckout  Meta 604     store 7d 319     14d 606     30d 1,154
