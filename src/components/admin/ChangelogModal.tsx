@@ -34,7 +34,7 @@ const CHANGELOG_RELEASES: ChangelogRelease[] = [
     date: "25 Desember 2026",
     releaseTag: "2026.11-signal",
     isLatest: true,
-    highlight: "Data iklan lebih bersih: bot tidak lagi dihitung sebagai pengunjung.",
+    highlight: "Sinyal iklan lebih bersih, tampilan admin baru dengan mode gelap, dan alur operasional CS yang lebih lengkap.",
     changes: [
       {
         title: "Bot tidak dikirim ke Meta",
@@ -42,11 +42,35 @@ const CHANGELOG_RELEASES: ChangelogRelease[] = [
       },
       {
         title: "Konversi offline Google memakai Data Manager API",
-        description: "Google menutup jalur lama untuk integrasi baru sejak 15 Juni 2026. Jalur baru tidak memerlukan developer token. Order yang dibatalkan atau dikembalikan tidak dilaporkan sebagai konversi.",
+        description: "Google menutup jalur lama untuk integrasi baru sejak 15 Juni 2026. Jalur baru tidak memerlukan developer token. Order yang dibatalkan atau dikembalikan tidak dilaporkan sebagai konversi, termasuk yang masih berada di antrean.",
       },
       {
         title: "Aturan persetujuan berjalan sebelum GTM",
         description: "Pengaturan awal Consent Mode kini dipasang sebelum Google Tag Manager dan Google Ads dimuat.",
+      },
+      {
+        title: "Tampilan admin baru dengan tema Terang dan Gelap",
+        description: "Antarmuka admin diperbarui dengan tampilan netral yang lebih rapi serta pilihan tema Terang, Gelap, atau mengikuti sistem.",
+      },
+      {
+        title: "Delegasi CS, kuota harian WIB, dan Performa CS",
+        description: "Mendukung hingga 30 nomor WhatsApp CS, pembagian Delegasi CS langsung dari katalog produk, kuota lead harian WIB, isolasi data per akun CS, status closing CS terpisah dari status kirim, serta halaman Analitik → Performa CS dengan target SLA.",
+      },
+      {
+        title: "Order manual CS, alasan terstruktur, dan anti-spam checkout",
+        description: "CS dapat mencatat order manual dari halaman pesanan, memilih alasan closing/pembatalan terstruktur, dan toko dilindungi filter anti-spam checkout. Varian yang disembunyikan tidak tampil di pemilih order manual.",
+      },
+      {
+        title: "Custom Domain khusus Landing Page",
+        description: "Landing page dapat diarahkan ke domain khusus melalui Pengaturan → Custom Domain LP dan dipilih langsung dari daftar Landing Page.",
+      },
+      {
+        title: "Sinkronisasi Csai dan Ops API katalog/ongkir",
+        description: "Plugin webhook Csai tersedia di Pengaturan → Plugin beserta sinkronisasi status closing CS, ditambah endpoint baca katalog SKU dan estimasi ongkir COD untuk integrasi internal.",
+      },
+      {
+        title: "Pembaruan keamanan dependency dan validasi checkout",
+        description: "Seluruh celah critical pada dependency ditutup dan validasi form order diperbarui ke Zod 4 tanpa mengubah alur belanja.",
       },
     ],
   },
