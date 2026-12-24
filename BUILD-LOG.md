@@ -8889,3 +8889,15 @@ Owner follow-up: moved Veggie Twister FAQ below the native order form (form sort
 
 
 
+
+## 2026-12-24: cekat-shop dependency advisories and zod 4
+
+- Lockfile: vite 8.3.5 -> 8.4.6, cross-spawn 7.0.6 -> 7.1.2, ws 8.23.1, es-toolkit 1.54.0, astro 7.4.4 -> 7.5.3, wrangler
+  4.155.0 -> 4.177.0. zod 3.25 -> 4.6. 19 advisories down to 6 (0 critical); the rest come through `astro -> svgo`.
+- zod 4 removed `ZodError.errors`; both checkout routes read it and would have answered 500 to an invalid order. They
+  read `.issues` now. The product carries the same change in adsbookcms PRs #208 and #209.
+- Verified: `check` 0/0/0, 1243 tests, `build`, deploy dry-run; COD and QRIS orders placed on a `dev:local` store, an
+  invalid order answers 422, 15 pages at 390 and 1280 px. Not deployed.
+- `RELEASE.md` gained the collaborator commit, push and deploy steps.
+- Known, not caused by this change: `npm run dev:local` loops on a 301 in this install, on unmodified `main` too, once
+  `wrangler.jsonc` declares `routes`. The local run above removed `routes` from the built `dist/server/wrangler.json`.

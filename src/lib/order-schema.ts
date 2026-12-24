@@ -16,7 +16,7 @@ export const orderSubmitSchema = z.object({
       message: 'Nomor WhatsApp / HP tidak valid. Contoh: 081234567890',
     }),
   ),
-  customer_email: z.string().trim().email('Email pembayaran tidak valid').max(160).optional().or(z.literal('')),
+  customer_email: z.string().trim().pipe(z.email('Email pembayaran tidak valid').max(160, 'Email pembayaran tidak valid')).optional().or(z.literal('')),
   address: z.string().trim().min(10, 'Alamat lengkap minimal 10 karakter').max(500),
   district: z.string().trim().min(2, 'Kecamatan harus diisi').max(120),
   province: z.string().trim().min(2, 'Provinsi harus diisi').max(120),
@@ -35,7 +35,7 @@ export const orderSubmitSchema = z.object({
   if (input.payment_method === 'manual_transfer') {
     if (!input.seller_bank_account_id) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['seller_bank_account_id'],
         message: 'Rekening transfer wajib dipilih',
       });
@@ -44,27 +44,27 @@ export const orderSubmitSchema = z.object({
   }
   if (!input.payment_channel) {
     context.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       path: ['payment_channel'],
       message: 'Channel pembayaran wajib dipilih',
     });
   } else if (autoLarisChannelLockReason(input.payment_channel)) {
     context.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       path: ['payment_channel'],
       message: 'Channel pembayaran tidak aktif di provider',
     });
   }
   if (input.payment_method === 'qris' && input.payment_channel !== 'QRIS') {
     context.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       path: ['payment_channel'],
       message: 'Channel QRIS tidak cocok dengan metode pembayaran',
     });
   }
   if (input.payment_method === 'bank_transfer' && input.payment_channel === 'QRIS') {
     context.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       path: ['payment_channel'],
       message: 'Channel transfer tidak cocok dengan metode pembayaran',
     });
