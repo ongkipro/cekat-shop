@@ -1,5 +1,7 @@
 # STATUS — AdsBookCMS
 
+State: IN_PROGRESS
+
 > Verified against disk: 2026-11-02 @ `f333530` (product `main` has PRs #167-#171 not yet on any install; installs run 1.9.2 plus PRs #157-#164 on eleven of the twelve; fleet registry in `docs/FLEET.md`; the sections below retain their dated evidence)
 
 ## 2026-11-10 — PR #191 (COD Purchase at checkout) live on agritani.shop only

@@ -1,0 +1,38 @@
+---
+/**
+ * Establish Google Consent Mode defaults before any vendor loader can execute.
+ * The policy is deliberately region-scoped: EEA, UK, and Switzerland default
+ * to denied while other regions retain the store's existing granted default.
+ * There is no CMP in this repository, so this component owns defaults only;
+ * consent updates belong to a future consent-management integration.
+ */
+---
+
+<script is:inline>
+  (() => {
+    if (typeof window === 'undefined') return;
+    window.dataLayer = window.dataLayer || [];
+    function gtag() {
+      window.dataLayer.push(arguments);
+    }
+    window.gtag = window.gtag || gtag;
+
+    window.gtag('consent', 'default', {
+      ad_storage: 'denied',
+      ad_user_data: 'denied',
+      ad_personalization: 'denied',
+      analytics_storage: 'denied',
+      region: [
+        'AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IS','IE','IT',
+        'LV','LI','LT','LU','MT','NL','NO','PL','PT','RO','SK','SI','ES','SE','GB','CH',
+      ],
+      wait_for_update: 500,
+    });
+    window.gtag('consent', 'default', {
+      ad_storage: 'granted',
+      ad_user_data: 'granted',
+      ad_personalization: 'granted',
+      analytics_storage: 'granted',
+    });
+  })();
+</script>

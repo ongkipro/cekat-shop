@@ -1,6 +1,6 @@
 # AdsBookCMS Meta Pixel, CAPI, GTM, and Google Ads Specification
 
-> Verified against disk: 2026-11-10 @ `700bc21` (§13 COD sweep and the Meta Purchase metric added; other sections retain their recorded evidence)
+> Verified against disk: 2026-12-24 @ `8dac706` (ConsentBase now owns the pre-loader Consent Mode v2 defaults; other sections retain their recorded evidence)
 
 This document owns the technical tracking contract for AdsBookCMS-rendered and headless storefronts. It covers event semantics, identity, browser/server boundaries, deduplication, durable delivery, store configuration, and verification. It does not claim attribution certainty, legal compliance, consent applicability, or live provider acceptance.
 
@@ -32,7 +32,7 @@ A headless storefront may use a different framework and design, but it must not 
 
 - `MetaPixelBase.astro` resolves a valid Pixel ID from D1 with environment fallback.
 - `GtmBase.astro` resolves and validates the GTM container ID.
-- `GoogleAdsBase.astro` resolves a complete Google Ads conversion ID/label pair, emits the region-scoped Consent Mode v2 defaults (§10), and exposes `window.__PS_PUSH_GOOGLE_CONVERSION__`.
+- `ConsentBase.astro` establishes the region-scoped Consent Mode v2 defaults (§10) before any tracking loader; `GoogleAdsBase.astro` resolves a complete Google Ads conversion ID/label pair and exposes `window.__PS_PUSH_GOOGLE_CONVERSION__`.
 - Page, product, landing, and thanks trackers emit the supported browser events.
 - `/api/meta-event` accepts only supported event names and validates event ID, same-origin source URL, product/value payload, and bounded customer data before enqueueing to the CAPI outbox.
 - `/api/v1/tracking/events` provides the same contract for headless storefronts behind developer-API-key auth (§12).
@@ -515,7 +515,7 @@ action. A correct browser payload alone cannot prove account-side processing.
 
 ### Consent Mode v2 — region-scoped, two calls
 
-`GoogleAdsBase.astro` issues **two** `gtag('consent', 'default', …)` calls, in this order. Documenting only the second one misstates the legally load-bearing half.
+`ConsentBase.astro` issues **two** `gtag('consent', 'default', …)` calls, in this order, before `GtmBase.astro` or `GoogleAdsBase.astro` can load. Documenting only the second one misstates the legally load-bearing half.
 
 **Call 1 — region-scoped denial (fires first):**
 

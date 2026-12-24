@@ -27,32 +27,13 @@ const shouldRenderGoogleAds = hasValidGoogleAdsConversion(
     <script is:inline define:vars={{ googleAdsId, googleAdsLabel }}>
       (() => {
         if (typeof window === 'undefined') return;
+        // Consent defaults are established by ConsentBase before this component
+        // or GTM can load. Keep this component focused on Google Ads setup.
         window.dataLayer = window.dataLayer || [];
         function gtag() {
           window.dataLayer.push(arguments);
         }
         window.gtag = window.gtag || gtag;
-        // Consent Mode v2, scoped by region. The consent requirement is EEA/UK
-        // law; this storefront sells to Indonesia and ships no CMP, so a global
-        // "denied" default would destroy our own conversion signal to satisfy a
-        // rule that does not govern our traffic.
-        window.gtag('consent', 'default', {
-          ad_storage: 'denied',
-          ad_user_data: 'denied',
-          ad_personalization: 'denied',
-          analytics_storage: 'denied',
-          region: [
-            'AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IS','IE','IT',
-            'LV','LI','LT','LU','MT','NL','NO','PL','PT','RO','SK','SI','ES','SE','GB','CH',
-          ],
-          wait_for_update: 500,
-        });
-        window.gtag('consent', 'default', {
-          ad_storage: 'granted',
-          ad_user_data: 'granted',
-          ad_personalization: 'granted',
-          analytics_storage: 'granted',
-        });
 
         window.gtag('js', new Date());
         window.gtag('config', googleAdsId);

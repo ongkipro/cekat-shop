@@ -136,6 +136,19 @@ test("GtmBase is the only inline owner of the ecommerce shape, and page_view car
   assert.match(pageView, /event: 'page_view'/);
 });
 
+test("Consent defaults run before GTM and Google Ads loaders", () => {
+  const layout = readFileSync("src/layouts/BaseLayout.astro", "utf8");
+  const consent = readFileSync("src/components/storefront/tracking/ConsentBase.astro", "utf8");
+  const googleAds = readFileSync("src/components/storefront/tracking/GoogleAdsBase.astro", "utf8");
+  const consentIndex = layout.indexOf("<ConsentBase />");
+  const gtmIndex = layout.indexOf("<GtmBase gtmId={adsConfig.googleTagManagerId} />");
+  const googleAdsIndex = layout.indexOf("<GoogleAdsBase");
+  assert.ok(consentIndex >= 0 && consentIndex < gtmIndex, "ConsentBase must precede GTM");
+  assert.ok(consentIndex < googleAdsIndex, "ConsentBase must precede Google Ads");
+  assert.match(consent, /gtag\('consent', 'default'/);
+  assert.doesNotMatch(googleAds, /gtag\('consent', 'default'/, "GoogleAdsBase must not own consent defaults");
+});
+
 test("BaseLayout loads GTM in <head> and puts the noscript iframe right after <body>", () => {
   const layout = readFileSync("src/layouts/BaseLayout.astro", "utf8");
   const head = layout.slice(0, layout.indexOf("</head>"));

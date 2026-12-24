@@ -5,6 +5,7 @@ import { escapeHtmlText } from '../lib/html-escape';
 // Font faces are imported by the shared token layer consumed by storefront.css.
 // Importing them here put them in this layout's own stylesheet, which the admin,
 // the login screen and the embedded checkout never request — see the note there.
+import ConsentBase from '../components/storefront/tracking/ConsentBase.astro';
 import GoogleAdsBase from '../components/storefront/tracking/GoogleAdsBase.astro';
 import MetaPageViewTracker from '../components/storefront/tracking/MetaPageViewTracker.astro';
 import MetaPixelBase from '../components/storefront/tracking/MetaPixelBase.astro';
@@ -234,6 +235,7 @@ const preloadImageUrls =
         height: auto;
       }
     </style>
+    <ConsentBase />
     <GtmBase gtmId={adsConfig.googleTagManagerId} />
     <GoogleAdsBase
       googleAdsId={adsConfig.googleAdsConversionId}
