@@ -40,6 +40,8 @@ const OPS_DESCRIPTIONS: Record<OpsOperation, string> = {
   ordersList: 'Daftar order dan lead: browse terbaru, atau sinkronisasi sejak waktu tertentu.',
   orderDetail: 'Detail satu order berdasarkan nomornya, termasuk item dan instruksi bayar terakhir.',
   orderCsClosing: 'Memperbarui status closing CS secara idempoten (butuh header Idempotency-Key).',
+  commerceCatalog: 'Membaca satu varian aktif beserta harga resmi berdasarkan SKU persis (read-only).',
+  commerceQuote: 'Menghitung ongkir COD, biaya COD pembeli, dan total resmi IDR tanpa membuat order (read-only).',
   openApiRead: 'Kontrak OpenAPI 3.1 Operations API.',
 };
 const SCOPE_DESCRIPTIONS: Record<ApiKeyScope, string> = {
@@ -54,7 +56,7 @@ const SCOPE_DESCRIPTIONS: Record<ApiKeyScope, string> = {
   'ops:orders:write': 'Memperbarui status closing CS secara idempoten lewat Operations API.',
   'ops:shipping:write': 'Aksi pengiriman dan pickup.',
   'ops:reports:read': 'Laporan.',
-  'ops:catalog:read': 'Membaca katalog dan landing page lewat Operations API.',
+  'ops:catalog:read': 'Membaca harga katalog aktif per SKU dan cek ongkir COD resmi lewat Operations API (read-only).',
 };
 const usedScopes = new Set<string>([
   ...Object.values(HEADLESS_OPERATIONS).map((op) => op.scope),
@@ -72,7 +74,7 @@ const ERRORS = [
   ['403', 'API_SCOPE_FORBIDDEN', 'Key tidak punya scope untuk operasi ini.', 'Tambahkan scope di Pengaturan › Headless API.'],
   ['403', 'ORIGIN_FORBIDDEN', 'Domain browser pemanggil tidak ada di allowlist (Headless API).', 'Tambahkan domain ke allowlist.'],
   ['404', 'ORDER_NOT_FOUND', 'Tidak ada order dengan nomor itu.', 'Periksa nomor order.'],
-  ['422', 'DATE_RANGE_INVALID', 'Rentang tanggal custom tidak valid.', 'Perbaiki date_start dan date_end.'],
+  ['422', 'DATE_RANGE_INVALID · INVALID_INPUT · SKU_UNRESOLVED · REGION_REQUIRED · COD_UNAVAILABLE · AMBIGUOUS_DESTINATION · NO_COD_RATE', 'Parameter rentang tanggal, SKU, wilayah, atau kuota COD tidak valid.', 'Perbaiki input permintaan atau cek wilayah/kurir COD.'],
   ['429', 'API_RATE_LIMITED · API_QUOTA_EXHAUSTED', 'Batas per menit atau kuota harian habis.', 'Tunggu sampai X-RateLimit-Reset, atau hari berikutnya (UTC) untuk kuota harian.'],
   ['503', 'API_KEY_STORE_UNAVAILABLE · API_KEY_POLICY_UNAVAILABLE', 'Penyimpanan key atau kebijakan pemakaian tidak tersedia.', 'Ulangi beberapa saat lagi dengan jeda.'],
   ['500', 'INTERNAL', 'Kesalahan di server toko.', 'Ulangi dengan jeda; bila berulang, laporkan.'],

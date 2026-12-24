@@ -21,6 +21,8 @@ export const OPS_OPERATIONS = {
   ordersList: { scope: "ops:orders:read", method: "GET", path: "/api/ops/v1/orders" },
   orderDetail: { scope: "ops:orders:read", method: "GET", path: "/api/ops/v1/orders/{number}" },
   orderCsClosing: { scope: "ops:orders:write", method: "PATCH", path: "/api/ops/v1/orders/{number}/cs-closing" },
+  commerceCatalog: { scope: "ops:catalog:read", method: "GET", path: "/api/ops/v1/catalog" },
+  commerceQuote: { scope: "ops:catalog:read", method: "POST", path: "/api/ops/v1/quote" },
   // lazy: the contract reads with the base read scope; a key holding only
   // `ops:catalog:read` (A-441) cannot fetch it until this accepts any ops scope.
   openApiRead: { scope: "ops:orders:read", method: "GET", path: "/api/ops/v1/openapi.json" },

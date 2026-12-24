@@ -34,8 +34,54 @@ export const opsOpenApiDocument = {
   },
   servers: [{ url: "/api/ops/v1", description: "Current AdsBookCMS install" }],
   security: [{ bearerAuth: [] }, { appKeyAuth: [] }],
-  tags: [{ name: "Orders" }, { name: "Contract" }],
+  tags: [{ name: "Orders" }, { name: "Catalog" }, { name: "Contract" }],
   paths: {
+    "/catalog": {
+      get: {
+        operationId: "commerceCatalog",
+        tags: ["Catalog"],
+        summary: "Read one active variant by exact SKU with authoritative price",
+        description:
+          "Read-only server-to-server lookup for one unique active SKU (A-466a). Returns `unit_price` and nullable `compare_price` in whole IDR. Rejects missing, inactive, or duplicate SKUs with `422 SKU_UNRESOLVED`.",
+        "x-required-scope": "ops:catalog:read",
+        "x-api-operation": "commerceCatalog",
+        parameters: [
+          {
+            name: "sku",
+            in: "query",
+            required: true,
+            description: "Exact active variant SKU (1–120 characters).",
+            schema: { type: "string", minLength: 1, maxLength: 120 },
+          },
+        ],
+        responses: {
+          "200": { description: "Active variant with authoritative price", content: json(ref("CatalogItemEnvelope")) },
+          "422": errorResponse("Invalid SKU parameter or SKU is inactive/ambiguous"),
+          ...authenticatedErrors,
+        },
+      },
+    },
+    "/quote": {
+      post: {
+        operationId: "commerceQuote",
+        tags: ["Catalog"],
+        summary: "Quote authoritative COD shipping rates and totals without creating an order",
+        description:
+          "Read-only COD quote for one active variant and an exact Indonesian district/city/province (A-466a). Computes subtotal, shipping, buyer COD fee, total in whole IDR, and deterministic SHA-256 `route_id`/`quote_id` fingerprints. Never accepts client amounts or writes orders.",
+        "x-required-scope": "ops:catalog:read",
+        "x-api-operation": "commerceQuote",
+        requestBody: {
+          required: true,
+          content: json(ref("QuoteRequest")),
+        },
+        responses: {
+          "200": { description: "Authoritative COD shipping rates", content: json(ref("QuoteEnvelope")) },
+          "404": errorResponse("Active variant not found"),
+          "422": errorResponse("Invalid payload, unknown region, COD-excluded province, ambiguous destination, or no COD rate"),
+          ...authenticatedErrors,
+        },
+      },
+    },
     "/orders": {
       get: {
         operationId: "listOrders",
@@ -215,6 +261,80 @@ export const opsOpenApiDocument = {
         properties: {
           cs_closing_status: { type: "string", enum: ["open", "closed", "lost"] },
           expected_previous_status: { type: ["string", "null"], enum: ["open", "closed", "lost", "void", null] },
+        },
+      },
+      CatalogItemEnvelope: {
+        type: "object",
+        required: ["success", "data"],
+        properties: { success: { const: true }, data: ref("CatalogItem") },
+      },
+      CatalogItem: {
+        type: "object",
+        required: ["variant_id", "sku", "product", "variant", "unit_price", "compare_price", "weight_grams"],
+        properties: {
+          variant_id: { type: "integer", minimum: 1 },
+          sku: { type: "string" },
+          product: { type: "string" },
+          variant: { type: "string" },
+          unit_price: { type: "integer", minimum: 0 },
+          compare_price: nullableInteger,
+          weight_grams: nullableInteger,
+        },
+      },
+      QuoteRequest: {
+        type: "object",
+        additionalProperties: false,
+        required: ["variant_id", "quantity", "district", "city", "province", "payment_method"],
+        properties: {
+          variant_id: { type: "integer", minimum: 1 },
+          quantity: { type: "integer", minimum: 1, maximum: 100 },
+          district: { type: "string", minLength: 2, maxLength: 120 },
+          city: { type: "string", minLength: 2, maxLength: 120 },
+          province: { type: "string", minLength: 2, maxLength: 120 },
+          payment_method: { const: "cod" },
+        },
+      },
+      QuoteEnvelope: {
+        type: "object",
+        required: ["success", "data"],
+        properties: {
+          success: { const: true },
+          data: {
+            type: "object",
+            required: ["rates"],
+            properties: {
+              rates: { type: "array", items: ref("QuoteRate") },
+            },
+          },
+        },
+      },
+      QuoteRate: {
+        type: "object",
+        required: [
+          "warehouse_id",
+          "courier",
+          "service",
+          "unit_price",
+          "subtotal",
+          "shipping",
+          "buyer_cod_fee",
+          "total",
+          "route_id",
+          "quote_id",
+          "estimated_days",
+        ],
+        properties: {
+          warehouse_id: nullableInteger,
+          courier: { type: "string" },
+          service: { type: "string" },
+          unit_price: { type: "integer", minimum: 0 },
+          subtotal: { type: "integer", minimum: 0 },
+          shipping: { type: "integer", minimum: 0 },
+          buyer_cod_fee: { type: "integer", minimum: 0 },
+          total: { type: "integer", minimum: 0 },
+          route_id: { type: "string", pattern: "^[a-f0-9]{64}$" },
+          quote_id: { type: "string", pattern: "^[a-f0-9]{64}$" },
+          estimated_days: { type: "string" },
         },
       },
       Order: {

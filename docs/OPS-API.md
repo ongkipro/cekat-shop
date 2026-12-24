@@ -45,7 +45,7 @@ STOREFRONT_INTEGRATION.md, so a rule changed here is changed there too
 | `ops:orders:write` | Idempotent orthogonal CS closing state writes (`PATCH /orders/{number}/cs-closing`, REQ-297) | Live |
 | `ops:shipping:write` | Shipping actions | Reserved (v2) |
 | `ops:reports:read` | Reports | Reserved (REQ-258) |
-| `ops:catalog:read` | Catalogue and landing page read | Reserved (A-441) |
+| `ops:catalog:read` | Authoritative active SKU lookup (`GET /catalog`) and read-only COD shipping quotes (`POST /quote`, A-466a) | Live |
 
 - No `ops:` scope is ever a default. A key is created or changed only with an
   explicit scope list.
@@ -63,6 +63,8 @@ STOREFRONT_INTEGRATION.md, so a rule changed here is changed there too
 | `GET` | `/orders` | `ops:orders:read` |
 | `GET` | `/orders/{number}` | `ops:orders:read` |
 | `PATCH` | `/orders/{number}/cs-closing` | `ops:orders:write` |
+| `GET` | `/catalog` | `ops:catalog:read` |
+| `POST` | `/quote` | `ops:catalog:read` |
 | `GET` | `/openapi.json` | `ops:orders:read` |
 
 ### Listing orders
@@ -107,6 +109,25 @@ STATUS_CONFLICT`. Only `cs_closing_status`, `cs_closed_at`, and `updated_at`
 change (never payment, shipping, dispatch, or Meta CAPI). Outbound webhook
 events carry `changed_by: "integration"`.
 
+### Authoritative catalog lookup & COD shipping quotes (A-466a, read-only)
+
+Requires `ops:catalog:read`. Never accepts caller amounts, never creates orders,
+and never books shipments (`POST /chat-orders` remains deferred to A-466b until
+Phase 3 cutover gates in Csai `ADR-0001` §5 pass).
+
+- **`GET /catalog?sku=<exact_sku>`** — Resolves exactly one active product
+  variant (`products.is_active = 1`) and returns `variant_id`, `sku`, `product`,
+  `variant`, `unit_price`, nullable `compare_price`, and nullable `weight_grams`
+  in whole IDR. Inactive, missing, or duplicate SKUs return `422 SKU_UNRESOLVED`.
+- **`POST /quote`** — Strict JSON body (`variant_id`, `quantity` `1..100`, exact
+  `district`, `city`, `province`, and `payment_method: "cod"`). Rejects unknown
+  regions (`422 REGION_REQUIRED`), COD-disabled provinces (`422 COD_UNAVAILABLE`),
+  ambiguous destinations (`422 AMBIGUOUS_DESTINATION`), inactive variants (`404
+  VARIANT_NOT_FOUND`), or missing COD couriers (`422 NO_COD_RATE`). Returns
+  `data.rates[]` with `warehouse_id`, `courier`, `service`, `unit_price`,
+  `subtotal`, `shipping`, `buyer_cod_fee`, `total` (IDR), `estimated_days`, and
+  deterministic SHA-256 `route_id` + `quote_id` comparison fingerprints.
+
 ## 4. Errors
 
 ```json
@@ -120,7 +141,7 @@ events carry `changed_by: "integration"`.
 | 403 | Key lacks the operation's scope (`API_SCOPE_FORBIDDEN`) |
 | 404 | No order has this number |
 | 409 | Idempotency key payload conflict (`IDEMPOTENCY_KEY_CONFLICT`), void/cancelled order (`ORDER_VOID`), or stale `expected_previous_status` (`STATUS_CONFLICT`) |
-| 422 | Invalid custom date range |
+| 422 | Invalid custom date range, invalid catalog/quote input, unresolved SKU, invalid region, COD-excluded province, ambiguous destination, or no COD rate |
 | 429 | Rate limit or daily quota exhausted |
 | 503 | Key store or usage policy unavailable |
 
