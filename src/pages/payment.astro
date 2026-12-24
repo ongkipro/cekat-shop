@@ -620,7 +620,11 @@ if (Array.from(Astro.url.searchParams.keys()).some((key) => key !== 'preview')) 
       const qrPayload = text(payment.qr_payload);
       const account = text(payment.virtual_account || payment.payment_code);
       const vaNoticeEl = document.getElementById('va-missing-notice');
-      accountSection.hidden = !account;
+      const payable = !paid && !failed;
+      accountSection.hidden = !payable || !account;
+      qrSection.hidden = !payable || !qrPayload;
+      downloadQrBtn.hidden = qrSection.hidden;
+      if (!payable) instructionEl.textContent = paid ? 'Pembayaran sudah diterima.' : 'Jangan gunakan instruksi pembayaran ini lagi.';
       if (vaNoticeEl) {
         const isVaChannel = channelCode.startsWith('VA') || channelCode === 'QRIS';
         const showMissingVa = isVaChannel && !manualTransfer && !paid && (failed || (!account && !qrPayload));
@@ -692,11 +696,10 @@ if (Array.from(Astro.url.searchParams.keys()).some((key) => key !== 'preview')) 
         : 'Menunggu Verifikasi Pembayaran';
 
       const paymentUrl = text(payment.payment_url);
-      if (paymentUrl) {
-        providerLink.href = paymentUrl;
-        providerLink.classList.remove('hidden');
-        providerLink.classList.add('flex');
-      }
+      providerLink.classList.toggle('hidden', !payable || !paymentUrl);
+      providerLink.classList.toggle('flex', payable && Boolean(paymentUrl));
+      if (payable && paymentUrl) providerLink.href = paymentUrl;
+      else providerLink.removeAttribute('href');
 
       // A failed or expired instruction is not payable: no countdown to a
       // deadline, no amount to copy — only the retry inside the notice. Showing
@@ -724,7 +727,7 @@ if (Array.from(Astro.url.searchParams.keys()).some((key) => key !== 'preview')) 
         errorEl.textContent = text(payment.error);
       }
 
-      if (qrPayload) renderQr(qrPayload).catch(() => {
+      if (payable && qrPayload) renderQr(qrPayload).catch(() => {
         errorEl.hidden = false;
         errorEl.textContent = 'QR pembayaran tidak dapat ditampilkan. Gunakan tombol aplikasi pembayaran atau hubungi admin.';
       });

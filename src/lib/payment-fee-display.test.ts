@@ -12,6 +12,14 @@ test("the payment page never presents a fee the provider did not bill", () => {
   assert.ok(declared > 0 && declared < used, "the fee is read before the bearer is decided");
 });
 
+test("expired, failed and settled instructions expose no payable QR, account or provider link", () => {
+  assert.match(page, /const payable = !paid && !failed;/);
+  assert.match(page, /accountSection.hidden = !payable \|\| !account/);
+  assert.match(page, /qrSection.hidden = !payable \|\| !qrPayload/);
+  assert.match(page, /if \(payable && qrPayload\) renderQr/);
+  assert.match(page, /else providerLink.removeAttribute\('href'\)/);
+});
+
 test("the thanks page hides a QRIS/VA fee the seller bears, wherever it shows the fee", () => {
   const thanks = readFileSync(new URL("../pages/thanks.astro", import.meta.url), "utf8");
   assert.match(thanks, /const sellerBearsPaymentFee = pick\('payment_fee_bearer', 'buyer'\) === 'seller'/);

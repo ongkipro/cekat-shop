@@ -1,4 +1,11 @@
-const GOOGLE_ADS_API_VERSION = "v25";
+import { isVoidOrder, STOCK_RELEASED_SQL } from "./order-lifecycle.ts";
+
+/**
+ * Data Manager API. The Google Ads API's `UploadClickConversions` refuses every
+ * integration that had not uploaded before 2026-06-15, which is every install.
+ * https://developers.google.com/data-manager/api/reference/rest/v1/events/ingest
+ */
+const DATA_MANAGER_INGEST_URL = "https://datamanager.googleapis.com/v1/events:ingest";
 const PAID_STATUSES = ["paid", "settled", "success"] as const;
 const MAX_RECONCILE_BATCH = 50;
 const MAX_DRAIN_BATCH = 10;
@@ -19,7 +26,6 @@ export type GoogleAdsOutboxDepth = {
 export type GoogleAdsOfflineConfig = {
   customerId: string;
   conversionActionId: string;
-  developerToken: string;
   clientId: string;
   clientSecret: string;
   refreshToken: string;
@@ -28,7 +34,7 @@ export type GoogleAdsOfflineConfig = {
 };
 
 export type GoogleClickConversion = {
-  conversionAction: string;
+  /** RFC 3339. Rows queued before 1.13.0 hold `YYYY-MM-DD HH:mm:ss+00:00`. */
   conversionDateTime: string;
   conversionValue: number;
   currencyCode: "IDR";
@@ -44,6 +50,7 @@ type EligibleOrder = {
   payment_method: string;
   payment_status: string;
   shipping_status: string;
+  stock_restored_at?: string | null;
   created_at: string;
   ad_click_ids: string | null;
   product_value: number;
@@ -73,7 +80,6 @@ export function readGoogleAdsOfflineConfig(
   const loginCustomerId = digits(env.GOOGLE_ADS_LOGIN_CUSTOMER_ID) || undefined;
   const startAt = String(env.GOOGLE_ADS_OFFLINE_START_AT || "").trim();
   const required = {
-    developerToken: String(env.GOOGLE_ADS_DEVELOPER_TOKEN || "").trim(),
     clientId: String(env.GOOGLE_ADS_CLIENT_ID || "").trim(),
     clientSecret: String(env.GOOGLE_ADS_CLIENT_SECRET || "").trim(),
     refreshToken: String(env.GOOGLE_ADS_REFRESH_TOKEN || "").trim(),
@@ -114,15 +120,12 @@ function readClickIds(raw: string | null): {
   }
 }
 
-function googleDateTime(date: Date): string {
-  return `${date.toISOString().slice(0, 19).replace("T", " ")}+00:00`;
-}
-
 export function buildGoogleClickConversion(
   order: EligibleOrder,
-  config: Pick<GoogleAdsOfflineConfig, "customerId" | "conversionActionId">,
   observedAt: Date,
 ): { conversion: GoogleClickConversion; qualification: "online_paid" | "cod_delivered" } | null {
+  // Paid and then cancelled is money to refund, not a conversion.
+  if (isVoidOrder(order)) return null;
   const qualification = order.payment_method === "cod"
     ? order.shipping_status === "delivered" ? "cod_delivered" : null
     : PAID_STATUSES.includes(order.payment_status as (typeof PAID_STATUSES)[number])
@@ -143,8 +146,7 @@ export function buildGoogleClickConversion(
   return {
     qualification,
     conversion: {
-      conversionAction: `customers/${config.customerId}/conversionActions/${config.conversionActionId}`,
-      conversionDateTime: googleDateTime(observedAt),
+      conversionDateTime: observedAt.toISOString(),
       conversionValue: order.product_value,
       currencyCode: "IDR",
       orderId: order.order_number,
@@ -174,36 +176,23 @@ export function decideGoogleRetry(
 }
 
 /**
- * What a `partialFailureError` (HTTP 200) means for the one conversion sent.
- *
- * It used to read as transient, so a permanent refusal was retried until the
- * budget ran out, and a conversion Google already held — the response lost on
- * the way back, then re-sent — ended `failed` although it counted. Codes are
- * `ConversionUploadError` values from the Ads API (v25 proto):
- * already-recorded means sent; the 6-hour "too recent" pair is worth one more
- * try later; anything else will fail the same way every time.
+ * The Data Manager API fails fast: one bad field refuses the whole request with
+ * HTTP 400 and a `BadRequest` naming the field. A violation under
+ * `destinations` is the store's configuration (wrong customer id, wrong
+ * conversion action), so it is true of every row and says nothing about this
+ * one.
  */
-const ALREADY_RECORDED = new Set(["CLICK_CONVERSION_ALREADY_EXISTS", "ORDER_ID_ALREADY_IN_USE"]);
-const RETRY_AFTER_SIX_HOURS = new Set(["TOO_RECENT_EVENT", "TOO_RECENT_CONVERSION_ACTION"]);
-
-export function classifyGooglePartialFailure(codes: readonly string[]): "sent" | "retry-later" | "terminal" {
-  if (codes.length > 0 && codes.every((code) => ALREADY_RECORDED.has(code))) return "sent";
-  if (codes.length > 0 && codes.every((code) => RETRY_AFTER_SIX_HOURS.has(code))) return "retry-later";
-  return "terminal";
-}
-
-/** Every `conversionUploadError` code anywhere in a partial-failure payload. */
-export function readConversionUploadErrorCodes(partialFailure: unknown): string[] {
-  const codes: string[] = [];
-  const visit = (value: unknown) => {
-    if (!value || typeof value !== "object") return;
-    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-      if (key === "conversionUploadError" && typeof child === "string") codes.push(child);
-      else visit(child);
-    }
-  };
-  visit(partialFailure);
-  return codes;
+export function readFieldViolations(error: unknown): { field: string; reason: string }[] {
+  const details = (error as { details?: unknown } | null)?.details;
+  if (!Array.isArray(details)) return [];
+  return details.flatMap((detail) => {
+    const violations = (detail as { fieldViolations?: unknown } | null)?.fieldViolations;
+    if (!Array.isArray(violations)) return [];
+    return violations.map((violation: { field?: unknown; reason?: unknown } | null) => ({
+      field: String(violation?.field ?? ""),
+      reason: String(violation?.reason ?? ""),
+    }));
+  });
 }
 
 /** Bounded like the Meta leg (audit M-5, L-11): the cron must not hang on Google. */
@@ -228,47 +217,80 @@ async function accessToken(config: GoogleAdsOfflineConfig): Promise<string> {
   return body.access_token;
 }
 
+/**
+ * `consent` is left out on purpose: the order does not record what the buyer
+ * chose, and Google then applies the account's own default. For the same reason
+ * no hashed phone or email is sent (TRACKING_SPECS §10).
+ */
+function toIngestRequest(conversion: GoogleClickConversion, config: GoogleAdsOfflineConfig) {
+  const { gclid, gbraid, wbraid } = conversion;
+  return {
+    destinations: [{
+      operatingAccount: { accountType: "GOOGLE_ADS", accountId: config.customerId },
+      ...(config.loginCustomerId
+        ? { loginAccount: { accountType: "GOOGLE_ADS", accountId: config.loginCustomerId } }
+        : {}),
+      productDestinationId: config.conversionActionId,
+    }],
+    events: [{
+      transactionId: conversion.orderId,
+      eventTimestamp: conversion.conversionDateTime.replace(" ", "T"),
+      eventSource: "WEB",
+      conversionValue: conversion.conversionValue,
+      currency: conversion.currencyCode,
+      adIdentifiers: { gclid, gbraid, wbraid },
+    }],
+  };
+}
+
+export type GoogleUploadOutcome = {
+  success: boolean;
+  statusCode?: number;
+  reason?: string;
+  /** The account or its configuration refused, not this conversion. */
+  accountLevel?: boolean;
+  requestId?: string;
+};
+
 export async function uploadGoogleClickConversion(
   conversion: GoogleClickConversion,
   config: GoogleAdsOfflineConfig,
   providedAccessToken?: string,
-): Promise<{ success: boolean; statusCode?: number; reason?: string; partialFailureCodes?: string[] }> {
+): Promise<GoogleUploadOutcome> {
   try {
     const token = providedAccessToken || await accessToken(config);
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-      "developer-token": config.developerToken,
-    };
-    if (config.loginCustomerId) headers["login-customer-id"] = config.loginCustomerId;
-    const response = await fetch(
-      `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers/${config.customerId}:uploadClickConversions`,
-      {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ conversions: [conversion], partialFailure: true }),
-        signal: AbortSignal.timeout(GOOGLE_FETCH_TIMEOUT_MS),
-      },
-    );
+    const response = await fetch(DATA_MANAGER_INGEST_URL, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(toIngestRequest(conversion, config)),
+      signal: AbortSignal.timeout(GOOGLE_FETCH_TIMEOUT_MS),
+    });
     const body = await response.json().catch(() => null) as {
-      partialFailureError?: { message?: unknown; details?: unknown };
-      error?: { message?: unknown };
+      requestId?: unknown;
+      error?: { message?: unknown; details?: unknown };
     } | null;
-    const reason = typeof body?.partialFailureError?.message === "string"
-      ? body.partialFailureError.message
-      : typeof body?.error?.message === "string"
-        ? body.error.message
-        : undefined;
+    if (response.ok) {
+      return {
+        success: true,
+        statusCode: response.status,
+        requestId: typeof body?.requestId === "string" ? body.requestId : undefined,
+      };
+    }
+    const violations = readFieldViolations(body?.error);
+    const message = typeof body?.error?.message === "string"
+      ? body.error.message
+      : `Google Data Manager HTTP ${response.status}`;
     return {
-      success: response.ok && !body?.partialFailureError,
+      success: false,
       statusCode: response.status,
-      reason: response.ok && !body?.partialFailureError ? undefined : reason || `Google Ads HTTP ${response.status}`,
-      ...(body?.partialFailureError
-        ? { partialFailureCodes: readConversionUploadErrorCodes(body.partialFailureError) }
-        : {}),
+      reason: [message, ...violations.map(({ field, reason }) => `${field}: ${reason}`)].join(" | "),
+      accountLevel:
+        response.status === 401 ||
+        response.status === 403 ||
+        violations.some(({ field }) => field.startsWith("destinations")),
     };
   } catch (error) {
-    return { success: false, reason: error instanceof Error ? error.message : "Google Ads network error" };
+    return { success: false, reason: error instanceof Error ? error.message : "Google Data Manager network error" };
   }
 }
 
@@ -306,12 +328,14 @@ export async function reconcileGoogleAdsConversions(
   const paid = PAID_STATUSES.map(() => "?").join(", ");
   const result = await database.prepare(
     `SELECT o.id, o.order_number, o.payment_method, o.payment_status,
-       o.shipping_status, o.created_at, o.ad_click_ids,
+       o.shipping_status, o.stock_restored_at, o.created_at, o.ad_click_ids,
        COALESCE((SELECT SUM(oi.unit_price * oi.quantity) FROM order_items oi WHERE oi.order_id = o.id), 0) AS product_value
      FROM orders o
      LEFT JOIN google_ads_conversion_outbox g ON g.order_id = o.id
      WHERE g.order_id IS NULL
        AND o.created_at >= ?
+       AND o.stock_restored_at IS NULL
+       AND NOT ${STOCK_RELEASED_SQL}
        AND ${CLICK_IDENTITY_PREDICATE}
        AND ((o.payment_method = 'cod' AND o.shipping_status = 'delivered')
          OR (o.payment_method <> 'cod' AND o.payment_status IN (${paid})))
@@ -322,7 +346,7 @@ export async function reconcileGoogleAdsConversions(
   let queued = 0;
   const now = observedAt.toISOString();
   for (const order of result.results || []) {
-    const built = buildGoogleClickConversion(order, config, observedAt);
+    const built = buildGoogleClickConversion(order, observedAt);
     if (!built) continue;
     const inserted = await database.prepare(
       `INSERT OR IGNORE INTO google_ads_conversion_outbox
@@ -346,6 +370,16 @@ export async function drainGoogleAdsConversionOutbox(
   database: D1Database,
   config: GoogleAdsOfflineConfig,
 ): Promise<number> {
+  // An order can be cancelled or refunded while its row waits out a retry or a
+  // stalled account. Dropped, not failed: nothing went wrong, and an order that
+  // becomes valid again is simply discovered again.
+  await database.prepare(
+    `DELETE FROM google_ads_conversion_outbox
+     WHERE status = 'pending' AND order_id IN (
+       SELECT o.id FROM orders o
+       WHERE o.stock_restored_at IS NOT NULL OR ${STOCK_RELEASED_SQL}
+     )`,
+  ).run();
   const rows = await database.prepare(
     `SELECT id, payload, attempts, max_attempts
      FROM google_ads_conversion_outbox
@@ -373,28 +407,24 @@ export async function drainGoogleAdsConversionOutbox(
       continue;
     }
     const outcome = await uploadGoogleClickConversion(conversion, config, token);
-    // 401/403 from the Ads API is the account's answer, not this row's: an
-    // unapproved developer token, a missing login-customer-id, a revoked
-    // permission. Terminating per row spent ten conversions an hour on one
-    // shared fault with no requeue path. Leave them pending — the stalled
-    // queue raises the google-ads-outbox alert — and stop the batch.
-    if (outcome.statusCode === 401 || outcome.statusCode === 403) {
+    // The account's answer, not this row's: a revoked permission, a token
+    // without the `datamanager` scope, a wrong conversion action. Terminating
+    // per row spent ten conversions an hour on one shared fault with no requeue
+    // path. Leave them pending — the stalled queue raises the
+    // google-ads-outbox alert — and stop the batch.
+    if (outcome.accountLevel) {
       console.error("google-ads-offline-access-denied", {
         status: outcome.statusCode,
         reason: outcome.reason,
       });
       break;
     }
-    const partial = outcome.partialFailureCodes
-      ? classifyGooglePartialFailure(outcome.partialFailureCodes)
-      : null;
-    const decision = partial === "sent"
-      ? { status: "sent" as const, delayMs: 0 }
-      : partial === "terminal"
-        ? { status: "failed" as const, delayMs: 0 }
-        : partial === "retry-later" && row.attempts + 1 < row.max_attempts
-          ? { status: "pending" as const, delayMs: 6 * 60 * 60_000 }
-          : decideGoogleRetry(outcome.success, outcome.statusCode, row.attempts, row.max_attempts);
+    // 200 means accepted for processing. Whether Google matched the click is
+    // only in its diagnostics, looked up by this id.
+    if (outcome.success) {
+      console.info("google-ads-offline-ingested", { orderId: conversion.orderId, requestId: outcome.requestId });
+    }
+    const decision = decideGoogleRetry(outcome.success, outcome.statusCode, row.attempts, row.max_attempts);
     const now = Date.now();
     await database.prepare(
       `UPDATE google_ads_conversion_outbox

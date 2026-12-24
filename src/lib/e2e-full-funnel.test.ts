@@ -127,7 +127,8 @@ class SqliteD1Database {
         sku TEXT,
         price INTEGER NOT NULL,
         stock INTEGER,
-        weight_grams INTEGER NOT NULL DEFAULT 1000
+        weight_grams INTEGER NOT NULL DEFAULT 1000,
+        is_active INTEGER NOT NULL DEFAULT 1
       );
 
       CREATE TABLE orders (
@@ -653,7 +654,7 @@ test("the D1 counter allocates unique suffixes across concurrent INV and ABN req
   assert.ok(numbers.every((number) => /^(?:INV|ABN)-\d{5}$/.test(number)));
 });
 
-test("abandoned retention deletes only unpaid abandoned orders older than fourteen days", async () => {
+test("abandoned retention deletes only unpaid abandoned orders older than thirty days", async () => {
   const database = new SqliteD1Database();
   const d1 = asD1(database);
   const now = new Date("2026-08-17T12:00:00.000Z");
@@ -680,25 +681,32 @@ test("abandoned retention deletes only unpaid abandoned orders older than fourte
     "ABN-20001",
     "unpaid",
     "abandoned",
-    "2026-08-03T11:59:59.000Z",
+    "2026-07-18T11:59:59.000Z",
   );
   const boundaryId = await insertOrder(
     "ABN-20002",
     "unpaid",
     "abandoned",
-    "2026-08-03T12:00:00.000Z",
+    "2026-07-18T12:00:00.000Z",
+  );
+  // 20 days old: deleted under the former 14-day rule, kept under 30.
+  const twentyDayId = await insertOrder(
+    "ABN-20005",
+    "unpaid",
+    "abandoned",
+    "2026-07-28T12:00:00.000Z",
   );
   const paidId = await insertOrder(
     "ABN-20003",
     "paid",
     "abandoned",
-    "2026-07-20T00:00:00.000Z",
+    "2026-07-01T00:00:00.000Z",
   );
   const pendingId = await insertOrder(
     "INV-20004",
     "unpaid",
     "pending",
-    "2026-08-01T00:00:00.000Z",
+    "2026-07-01T00:00:00.000Z",
   );
   await database
     .prepare(
@@ -726,7 +734,7 @@ test("abandoned retention deletes only unpaid abandoned orders older than fourte
     await database.prepare("SELECT id FROM payment_transactions WHERE order_id = ?").bind(expiredId).first(),
     null,
   );
-  for (const id of [boundaryId, paidId, pendingId]) {
+  for (const id of [boundaryId, twentyDayId, paidId, pendingId]) {
     assert.ok(
       await database.prepare("SELECT id FROM orders WHERE id = ?").bind(id).first(),
     );

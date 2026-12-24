@@ -8901,3 +8901,14 @@ Owner follow-up: moved Veggie Twister FAQ below the native order form (form sort
 - `RELEASE.md` gained the collaborator commit, push and deploy steps.
 - `npm run dev:local` looped on a 301 in any install that declares `routes`, on unmodified `main` too: wrangler presented
   the route's domain to the Worker. It now passes `--local-upstream` with the local address.
+
+### cekat-shop: product 1.13.0 adopted (2026-12-25)
+
+Product `9995fb6` (1.10.0 to 1.13.0) as one commit, without the product's history or its fleet notes: this repository
+is public and those carry other stores' order and ad figures. The next product merge therefore starts from the old
+merge base `be4e7db` and meets the same conflicts again; the true merge is kept locally as `chore/adsbookcms-sync-1.13`.
+
+- Product migrations `0080`/`0081` are `0087`/`0088` here (RELEASE.md, registry).
+- Two readers that exist only here offered variants the merchant hid: the ops SKU lookup and the manual order
+  picker. Both now filter `pv.is_active`.
+- 240 of the 381 events in this store's Meta outbox came from declared bots; `/api/meta-event` now skips them.

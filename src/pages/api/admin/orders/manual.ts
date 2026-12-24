@@ -128,7 +128,7 @@ export const GET: APIRoute = async ({ locals }) => {
                   p.title AS product_title, p.slug AS product_slug
              FROM product_variants pv
              INNER JOIN products p ON p.id = pv.product_id
-            WHERE p.is_active = 1
+            WHERE p.is_active = 1 AND pv.is_active = 1
             ORDER BY p.title ASC, pv.id ASC
             LIMIT 400`,
         )

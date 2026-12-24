@@ -11,6 +11,7 @@ import {
   readGoogleAdsOutboxDepth,
   type GoogleAdsOutboxDepth,
 } from "./google-ads-offline.ts";
+import { readMetaSignalReport, type MetaSignalReport } from "./meta-dataset-quality.ts";
 import { getSchemaVersionStatus } from "./schema-version.ts";
 import { getStoreAdsConfig } from "./store-ads.ts";
 import { CMS_VERSION } from "./version.ts";
@@ -42,6 +43,7 @@ export type HealthSignalId =
   | "capi-outbox"
   | "meta-capi"
   | "meta-purchase-coverage"
+  | "meta-dataset"
   | "mengantar"
   | "receiver-score"
   | "autolaris"
@@ -628,24 +630,73 @@ export function classifyPurchaseCoverage(
   return signal("meta-purchase-coverage", "healthy", "all-orders-sent", null, now, metrics);
 }
 
-/** Pixel and CAPI token both present (D1 first, env fallback). Never returns the token. */
-async function readMetaConfigured(database: D1Database, locals?: App.Locals): Promise<boolean> {
+/**
+ * Whether Meta's own count of server events on the pixel matches what this
+ * store sent (`meta-dataset-quality.ts`). A second sender on the pixel trains
+ * the campaign on events that are not this store's orders and lowers Event
+ * Match Quality; the outbox cannot see it, so this signal asks Meta.
+ */
+export function classifyMetaDataset(report: MetaSignalReport | null, now: number): HealthSignal {
+  if (!report) return signal("meta-dataset", "unknown", "unreadable", null, now);
+  if (report.state === "not-configured") {
+    return signal("meta-dataset", "unknown", "meta-not-configured", null, now);
+  }
+  if (report.state === "unavailable") {
+    return signal("meta-dataset", "unknown", "dataset-unreadable", null, now);
+  }
+  const purchase = report.events.find((event) => event.eventName === "Purchase");
+  const metrics: Record<string, number> = {
+    purchaseAtMeta: purchase?.serverEvents ?? 0,
+    purchaseSent: purchase?.sentByStore ?? 0,
+    foreignEvents: report.events.filter((event) => event.foreign).length,
+  };
+  if (purchase?.emq !== null && purchase?.emq !== undefined) metrics.purchaseEmq = purchase.emq;
+  if (report.verdict === "foreign-sender") {
+    return signal("meta-dataset", "degraded", "foreign-sender", null, now, metrics);
+  }
+  if (report.verdict === "no-server-events") {
+    return signal("meta-dataset", "unknown", "no-server-events", null, now, metrics);
+  }
+  return signal("meta-dataset", "healthy", "dataset-matches", null, now, metrics);
+}
+
+type MetaConfig = { metaPixelId: string; metaCapiToken: string };
+
+/** Pixel and CAPI token (D1 first, env fallback). Stays inside this module; never returned. */
+async function readMetaConfig(database: D1Database, locals?: App.Locals): Promise<MetaConfig> {
   try {
     const ads = await getStoreAdsConfig({
       ...(locals ?? {}),
       runtimeEnv: { ...(getRuntimeEnv(locals) ?? {}), OMS_DB: database },
     } as unknown as App.Locals);
-    return Boolean(ads.metaPixelId && ads.metaCapiToken);
+    return { metaPixelId: ads.metaPixelId, metaCapiToken: ads.metaCapiToken };
   } catch {
-    return false;
+    return { metaPixelId: "", metaCapiToken: "" };
+  }
+}
+
+async function readMetaDataset(
+  database: D1Database,
+  config: MetaConfig,
+  fetchImpl: typeof fetch,
+): Promise<MetaSignalReport | null> {
+  try {
+    return await readMetaSignalReport(database, config, fetchImpl);
+  } catch (error) {
+    console.error("meta-dataset-unreadable", error);
+    return null;
   }
 }
 
 export async function collectOperationalHealth(
   database: D1Database,
   locals?: App.Locals,
+  /** Meta's Dataset Quality API is the one outbound call here; tests replace it. */
+  fetchImpl: typeof fetch = fetch,
 ): Promise<OperationalHealth> {
-  const [depth, delivery, mengantar, receiverScore, autolaris, googleAdsDepth, schema, schedulerRunAt, coverage, metaConfigured] = await Promise.all([
+  const metaConfig = await readMetaConfig(database, locals);
+  const metaConfigured = Boolean(metaConfig.metaPixelId && metaConfig.metaCapiToken);
+  const [depth, delivery, mengantar, receiverScore, autolaris, googleAdsDepth, schema, schedulerRunAt, coverage, metaDataset] = await Promise.all([
     readCapiOutboxDepth(database),
     readCapiDeliveryWindow(database),
     readMengantarWindow(database),
@@ -655,7 +706,7 @@ export async function collectOperationalHealth(
     getSchemaVersionStatus(locals),
     readSchedulerHeartbeat(database),
     readPurchaseCoverage(database),
-    readMetaConfigured(database, locals),
+    readMetaDataset(database, metaConfig, fetchImpl),
   ]);
 
   const now = Date.now();
@@ -663,6 +714,7 @@ export async function collectOperationalHealth(
     classifyCapiOutbox(depth, now),
     classifyCapiDelivery(delivery, now),
     classifyPurchaseCoverage(coverage, metaConfigured, now),
+    classifyMetaDataset(metaDataset, now),
     classifyMengantar(mengantar, now),
     classifyReceiverScore(receiverScore, now),
     classifyAutoLaris(autolaris, now),

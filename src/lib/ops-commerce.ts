@@ -120,6 +120,7 @@ export async function lookupOpsCatalogBySku(
          INNER JOIN products p ON pv.product_id = p.id
         WHERE pv.sku = ?
           AND p.is_active = 1
+          AND pv.is_active = 1
         LIMIT 2`,
     )
     .bind(sku)

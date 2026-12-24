@@ -15,6 +15,7 @@ export const SIGNAL_TITLES: Record<HealthSignalId, string> = {
   "capi-outbox": "Antrean Meta CAPI",
   "meta-capi": "Pengiriman Meta CAPI terakhir",
   "meta-purchase-coverage": "Order COD tanpa Purchase Meta (2-48 jam)",
+  "meta-dataset": "Pixel Meta: perbandingan event",
   mengantar: "Kontak Mengantar terakhir",
   "receiver-score": "Skor penerima (RTS) Mengantar",
   autolaris: "AutoLaris Create Order & verifikasi",
@@ -45,6 +46,13 @@ export const REASONS: Record<string, string> = {
   "orders-without-purchase":
     "Ada order COD yang tidak pernah dikirim ke Meta sebagai Purchase. Cek token CAPI dan Workers Logs (cod-purchase-at-submit-failed).",
   "all-orders-sent": "Setiap order COD 2-48 jam terakhir sudah punya Purchase di antrean Meta.",
+  // meta-dataset
+  "dataset-unreadable":
+    "Meta tidak menjawab Dataset Quality API (token tanpa izin baca kualitas dataset, atau Meta sedang gangguan). Pengiriman event tidak terpengaruh.",
+  "foreign-sender":
+    "Jumlah event server Meta jauh lebih besar daripada kiriman toko pada periode yang sama. Periksa periode, Pixel bersama, duplikasi dan integrasi di Events Manager. Selisih belum membuktikan pengirim asing atau ROAS membengkak; jangan mencabut koneksi sebelum sumbernya dikonfirmasi.",
+  "no-server-events": "Meta belum mencatat event server untuk Pixel ini.",
+  "dataset-matches": "Tidak ada kelebihan event di atas ambang pemeriksaan; kelengkapan pengiriman dan atribusi belum dibuktikan oleh perbandingan ini.",
   // mengantar
   "no-orders": "Belum ada order sama sekali.",
   "never-dispatched": "Belum ada order yang dikirim ke Mengantar.",
@@ -128,6 +136,14 @@ export const HEALTH_ACTIONS: Record<HealthSignalId, Record<string, HealthAction 
     "no-cod-orders": null,
     "orders-without-purchase": META,
     "all-orders-sent": null,
+  },
+  "meta-dataset": {
+    unreadable: null,
+    "meta-not-configured": META,
+    "dataset-unreadable": META,
+    "foreign-sender": META,
+    "no-server-events": null,
+    "dataset-matches": null,
   },
   mengantar: {
     unreadable: null,

@@ -2,7 +2,9 @@ import type { APIRoute } from 'astro';
 import { getEnvValue, getRuntimeEnv, maskSecretValue } from '../../../lib/env';
 import { sendMetaCapiEvent, verifyMetaPixelIdentity } from '../../../lib/meta-capi';
 import { countRecoverableEvents, drainCapiOutbox, requeueRecoverableEvents } from '../../../lib/capi-outbox';
+import { readMetaSignalReport } from '../../../lib/meta-dataset-quality';
 import {
+  getStoreAdsConfig,
   GOOGLE_ADS_CONVERSION_ID_PATTERN,
   GOOGLE_ADS_CONVERSION_LABEL_PATTERN,
 } from '../../../lib/store-ads';
@@ -66,13 +68,23 @@ function publicConfig(row: AdsRow, fallbackToken = '') {
   };
 }
 
-export const GET: APIRoute = async ({ locals }) => {
+export const GET: APIRoute = async ({ locals, url }) => {
   const database = getD1(locals);
   if (!database) return json({ success: false, error: 'Database konfigurasi belum tersedia.' }, 503);
 
   try {
     const row = await getAdsRow(database);
     if (!row) return json({ success: false, error: 'Store belum tersedia.' }, 404);
+
+    // What Meta itself received on the pixel, beside what this store sent
+    // (meta-dataset-quality.ts). A separate view so the settings form never
+    // waits on Graph API. The token goes to Meta only; the report carries none.
+    if (url.searchParams.get('view') === 'signal') {
+      // Same resolution as the meta-dataset health signal: D1 first, env fallback.
+      const ads = await getStoreAdsConfig(locals);
+      const report = await readMetaSignalReport(database, ads);
+      return json({ success: true, data: report });
+    }
     return json({
       success: true,
       data: {

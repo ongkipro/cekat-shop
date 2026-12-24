@@ -857,6 +857,42 @@ export function deferOffscreenImages(html: string, keepFirstEager: boolean): str
 }
 
 /**
+ * The opening section's own LCP image candidate for `<link rel="preload">`.
+ * Matches `[slug].astro`'s `index === 0` eager rule: preloading `product.heroImage`
+ * on a CMS landing page that never renders it wastes mobile bandwidth ahead of
+ * the page's real hero image, and preloading a later lazy section wastes it too.
+ */
+export function landingPreloadImage(
+  sections: readonly Pick<LandingSection, "type" | "content_html" | "content_config">[],
+  product: ShortcodeProduct,
+  csPhone = "",
+): string | undefined {
+  const first = sections[0];
+  if (!first) return undefined;
+  if (first.type === "image") {
+    const src = (first.content_config as { src?: unknown } | null)?.src;
+    if (typeof src === "string") {
+      const trimmed = src.trim();
+      if (trimmed && !/^data:/i.test(trimmed)) return trimmed;
+    }
+    return undefined;
+  }
+  if (first.type !== "html") return undefined;
+  const html = parseShortcodes(first.content_html ?? "", product, csPhone);
+  for (const tag of html.match(/<img\b[^>]*>/gi) ?? []) {
+    if (/\son(error|load)\s*=/i.test(tag)) continue;
+    if (/\sloading\s*=\s*["']?lazy\b/i.test(tag)) continue;
+    if (/\bhidden(?:\s*=|[\s>/])/i.test(tag)) continue;
+    if (/display\s*:\s*none\b/i.test(tag)) continue;
+    if (/\bwidth\s*=\s*["']?1["']?(?=[\s>/])/i.test(tag) && /\bheight\s*=\s*["']?1["']?(?=[\s>/])/i.test(tag)) continue;
+    const match = /\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>"']+))/i.exec(tag);
+    const src = (match?.[1] || match?.[2] || match?.[3] || "").trim();
+    if (src && !/^data:/i.test(src)) return src;
+  }
+  return undefined;
+}
+
+/**
  * A page has one <h1>. Merchant HTML often carries two — a pasted page with a
  * hero title and a second one over the offer — so every <h1> after the first
  * the page keeps becomes an <h2>, its attributes (and so its look, which such

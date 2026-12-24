@@ -25,7 +25,7 @@ const RELEASING_PAYMENT_STATUSES = new Set(["cancelled", "refunded", "failed"]);
 const RELEASING_SHIPPING_STATUSES = new Set(["cancelled", "returned"]);
 const SHIPPED_LIKE_STATUSES = new Set(["shipped", "delivered", "returned"]);
 /** An order in one of these states is void: released, and never dispatchable again. */
-const STOCK_RELEASED_SQL =
+export const STOCK_RELEASED_SQL =
   "(o.shipping_status IN ('cancelled', 'returned') OR o.payment_status IN ('cancelled', 'refunded', 'failed'))";
 
 export type OrderLifecycleState = {
