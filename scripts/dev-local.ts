@@ -88,6 +88,9 @@ const worker = spawn(
     "wrangler", "dev", "--local",
     "--port", String(port),
     ...(host ? ["--ip", host] : []),
+    // Without this wrangler presents the first `routes` domain to the Worker, whose
+    // www/canonical redirect then sends localhost back to itself forever.
+    "--local-upstream", `${host || "localhost"}:${port}`,
     "--persist-to", stateDir,
     "--env-file", envFile,
     ...Object.entries(providerVars).flatMap(([key, value]) => ["--var", `${key}:${value}`]),

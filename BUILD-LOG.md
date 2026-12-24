@@ -8899,5 +8899,5 @@ Owner follow-up: moved Veggie Twister FAQ below the native order form (form sort
 - Verified: `check` 0/0/0, 1243 tests, `build`, deploy dry-run; COD and QRIS orders placed on a `dev:local` store, an
   invalid order answers 422, 15 pages at 390 and 1280 px. Not deployed.
 - `RELEASE.md` gained the collaborator commit, push and deploy steps.
-- Known, not caused by this change: `npm run dev:local` loops on a 301 in this install, on unmodified `main` too, once
-  `wrangler.jsonc` declares `routes`. The local run above removed `routes` from the built `dist/server/wrangler.json`.
+- `npm run dev:local` looped on a 301 in any install that declares `routes`, on unmodified `main` too: wrangler presented
+  the route's domain to the Worker. It now passes `--local-upstream` with the local address.
