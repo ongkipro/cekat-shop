@@ -1,6 +1,6 @@
 # Tasks: AdsBookCMS
 
-> Verified against disk: 2026-12-18 @ `91774f6` (A48 planned and queued: Phase 0 + Modules A–C; other sections retain their recorded evidence)
+> Verified against disk: 2026-12-18 @ `91774f6` (A48 planned and queued: Phase 0 + Modules A–C; other sections retain their recorded evidence) Merged with the product: 2026-11-10 @ `745de51` (A47 added: A-460..A-467 done, A-468 and A-469 open). Previously: 2026-11-02 @ `3f5027c` (A46 done; other sections retain their recorded evidence)
 
 ## A21 — A landing page may become the product page
 
@@ -2235,9 +2235,9 @@ Cloudflare build, and CI running all three on every push.
 
 - [ ] **A-228** — Prove one offline conversion lands in Google Ads.
       -> Primary requirement: REQ-58 · Dependencies: A-227 · Done when a real
-      `uploadClickConversions` call is accepted and the conversion appears in
-      the account. The transport is contract-matched and unit-tested against
-      `v25`; A-182's fix is proven against a D1 fixture. No call has ever been
+      Data Manager `events:ingest` call is accepted and the conversion appears in
+      the account. The transport is matched to Google's published contract and
+      unit-tested (1.13.0); A-182's fix is proven against a D1 fixture. No call has ever been
       made to Google.
 
 - [ ] **A-229** — Close the Consent Mode gap or state it as policy.
@@ -4574,3 +4574,38 @@ Accepted 2026-12-21 (`PRD.md` A49, `REQ-291..REQ-293`, migration `0086_module_d_
 
 - [x] **A-469** — Implement Manual Order Entry (`GET`/`POST /api/admin/orders/manual`, `ManualOrderDialog.tsx` in `/admin/orders`, `source_page_path = '/admin/manual'` excluded from LP facets & `landingRanking`, explicit CS assignment support in `persistOrder`). **Done 2026-12-21.**
   -> REQ: REQ-291 (constraints: M8, ADR-037, AGENTS §3) · deps: [A-457, A-468] · Evidence: `module-d-ops.test.ts` proves server-side pricing/shipping ignores tampered client totals, manual orders land `pending` with zero Mengantar dispatch, `cs_note` write is fail-open before post-commit hooks, `/admin/manual` is excluded from LP facets, `__none__`, and `landingRanking` while selectable via `__manual__`, CS cannot forge delegation and unlinked CS stays unassigned; full suite `1236 pass / 0 fail / 1 skipped`, `astro check && tsc` `629 files / 0 errors`, `npm run build` clean; Playwright passed `390px`/`1366px` Light & Dark; R3 review `APPROVE`.
+
+## A47 — Every Purchase-qualifying order reaches Meta from the server (2026-11-10)
+
+Source: `docs/AUDIT-2026-11-10-agritani-purchase-gap.md` (Paduka: "kenapa pixel tidak terkirim
+ke dashbord meta", then "jalankan juga sempurnakan"). ADR-035, ADR-036. Released as 1.10.0.
+
+- [x] **A-460** — COD Purchase enqueued by the server at checkout (`scheduleCodPurchase` in
+  `submit-order`, `submit-middle-order`, `/api/v1/checkout`). -> F-1 · Done when: a middle-form
+  COD order on `dev:local` has a Purchase row without `/thanks` being opened. Done (PR #191).
+- [x] **A-461** — Hourly sweep for COD orders 30 min-48 h old with no Purchase. -> F-1 · Done
+  when: a test on the real migration chain sends exactly the missed order, once. Done (PR #191).
+- [x] **A-462** — `meta-purchase-coverage` health signal and webhook alert. -> F-9 · Done when:
+  the 22:07 UTC cron on every install reports it. Done: healthy, 0 missing, on all seven stores
+  with COD orders.
+- [x] **A-463** — CS lead conversion reports a Purchase with the identity stored at capture. ->
+  F-5 · Done (PR #191).
+- [x] **A-464** — Leads kept 14 days (Paduka), never deletable by hand. -> F-4 · Done (PR #191).
+- [x] **A-465** — "Purchase ke Meta" metric, "Transfer belum dikonfirmasi", requeue button,
+  ad-fetch timeouts, no PageView without a Pixel, version 1.10.0. Done (PR #193).
+- [x] **A-466** — Roll 1.10.0 to every install on this machine and review live (HTTP, schema,
+  Pixel, Lighthouse, coverage). Done: ten installs (`docs/FLEET.md`); klikinaja and skincarebpom
+  are not on this machine and were left out by Paduka's decision.
+- [x] **A-467** — Validate the attribution recommendation against Meta's docs and order data.
+  -> F-11 · Done (PR #197); applying it is Paduka's, in Ads Manager.
+- [ ] **A-468** — Set `OPS_ALERT_WEBHOOK_URL` on each install. Deferred by Paduka ("webhook nanti
+  aja"). Done when: one alert test reaches the chosen channel from each store.
+- [ ] **A-469** — Deploy product `745de51` (PR #190: image guard parser, unchanged image URL on
+  edit, media CSS in `@layer base`, Lk* kit) to the installs. Not urgent; ride the next rollout.
+
+## A49 — Server signal depth: clean Meta events, a Google leg that can work (2026-12-25)
+
+- [x] **A-470** — `/api/meta-event` drops declared bots before the outbox; Purchase exempt.
+- [x] **A-471** — Google offline conversions through the Data Manager API; void orders excluded.
+- [ ] **A-472** — Read `requestStatus:retrieve` for accepted conversions, so an unmatched click is visible.
+  Depends on A-228: it needs one real accepted request to test against.

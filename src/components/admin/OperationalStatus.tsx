@@ -89,6 +89,12 @@ function describeMetrics(signal: HealthSignal) {
     const { orders = 0, missing = 0 } = metrics;
     return `${missing} dari ${orders} order COD tanpa Purchase`;
   }
+  if (signal.id === "meta-dataset") {
+    const { purchaseAtMeta, purchaseSent, purchaseEmq } = metrics;
+    if (purchaseAtMeta === undefined) return null;
+    const emq = typeof purchaseEmq === "number" ? ` · EMQ Purchase ${purchaseEmq}` : "";
+    return `Purchase server di Meta ${purchaseAtMeta.toLocaleString("id-ID")} · dikirim toko ${(purchaseSent ?? 0).toLocaleString("id-ID")}${emq}`;
+  }
   if (signal.id === "receiver-score") {
     const refused = metrics.refusedInWindow ?? 0;
     return refused > 0 ? `${refused} order belum dinilai karena akses ditolak, pada 200 baris terakhir` : null;

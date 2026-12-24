@@ -1,6 +1,6 @@
 # AGENTS.md — Working Agreement for AdsBookCMS
 
-> Verified against disk: 2026-11-06 @ `feb3c62` (1.9.2; §4 baseline, the lib-module count, the auth test count and the §6 guard names re-checked; other claims not re-audited)
+> Verified against disk: 2026-12-02 @ `c923b83` + feat/meta-signal-panel (1.12.0; §4 baseline 1215 re-run on that tree; 141 lib modules per the route map). Before: 2026-11-13 @ `1403298` + feat/variant-visibility (1.11.0; §4 baseline 1210). Earlier: 2026-11-10 @ `745de51` (1.10.0; §4 baseline 1207). Previously: 2026-11-06 @ `700bc21` + fix/image-guard-parser working tree (1.9.2; §4 baseline 1193 re-run on that tree; the lib-module count, the auth test count and the §6 guard names re-checked; other claims not re-audited)
 
 This file is the contract for any AI coding agent or contributor working in this repository. Read it before the first edit.
 
@@ -81,6 +81,8 @@ failure mode this section exists to prevent.
 - The admin session key is read only through `resolveAuthSecret` (`src/lib/auth-secret.ts`): an `AUTH_SECRET` env secret of 32+ characters wins, otherwise the Worker's own key from `install_secrets` (ADR-026). Never read `install_secrets` anywhere else, and never return it.
 - `wrangler.jsonc` here is a deployable template for the Deploy to Cloudflare button: all-zero ids, no `routes`, `INSTALL_TOKEN` the only required secret. Do not add a real id, a domain, or a second required secret — each one breaks the one-click install.
 - Meta CAPI tokens are server-only. Browser and server Purchase share one per-order `event_id`.
+- **Every path that creates a Purchase-qualifying order sends it from the server (ADR-036).** COD checkout (`submit-order`, `submit-middle-order`, `/api/v1/checkout`) and a CS lead conversion call `scheduleCodPurchase`; a payment becoming paid (AutoLaris reconciliation, "Transfer Diterima") calls `enqueuePurchaseForPaidOrder`. `/thanks` is the browser leg, never the only leg: a buyer who never reaches it used to be a sale Meta never saw. A new order path without one of these is a defect; `meta-purchase-coverage` alerts on it.
+- **A lead is deleted only by the 30-day retention purge (ADR-035).** `deleteOrdersReleasingReservations` refuses an `abandoned` row; a source scan allows exactly two `DELETE FROM orders` (the lifecycle and the purge).
 - **One `fbq('init')` per pixel id, and `MetaPixelBase` owns it.** fbevents honours advanced matching exactly once per pixel id and discards every later call in silence — not an error, not a warning. Three files once init'd behind the pixel's bootstrap, so the browser Purchase reached Meta matched on one key while the server leg matched on eight. A page with better matching supplies it through `window.__PS_META_INIT__` and declares `__PS_META_AWAIT_MATCHING__` ahead of the pixel; nothing else calls `fbq('init')`. Tests assert this at both source and runtime (TRACKING_SPECS §4a), including that the bootstrap still exposes `__PS_META_INIT__` and `__PS_LOAD_META_PIXEL__` — their callers use `?.`, so a bootstrap without them drops matching in silence. Every browser `track` goes through `window.__PS_META_TRACK__`, which holds it until that init is issued; fbevents discards a track replayed ahead of the init.
 - **The catalogue identity fails closed for an ads payload and degrades everywhere else.** `catalogProductId` throws on a row that predates the five-digit scheme, which is right for one payload and wrong wherever the throw outlives the row — a feed, a list, a `.find` predicate, a React render. Those read `catalogProductIdOrNull`. An allowlist test in `catalog-identity.test.ts` refuses a new strict call site.
 - Every Headless route is registered in `HEADLESS_OPERATIONS` with one minimum scope. API-key usage quotas and write audit events are D1-backed and part of the request boundary, not UI-only policy.
@@ -123,7 +125,7 @@ can reach it.
 
 On a fresh clone, run `npm run check` rather than bare `npx tsc --noEmit`. `astro check` generates `.astro/types.d.ts` first; without it `tsc` reports phantom errors such as `Property 'env' does not exist on type 'ImportMeta'`.
 
-Current verified baseline: **1188 passing** (0 skipped, 2026-11-06, `ui/storefront-image-guard`, 1.9.2), 0 type errors, `astro check` 0 errors / 0 warnings / 0 hints (590 files). A change that reduces this baseline is not done.
+Current verified baseline: **1224 passing** (0 skipped, 2026-12-25, `feat/tracking-server-depth`, 1.13.0), 0 type errors, `astro check` 0 errors / 0 warnings / 0 hints. A change that reduces this baseline is not done.
 
 New non-trivial logic — a branch, a parser, a money or auth path — leaves one runnable check behind. Trivial one-liners do not need a test.
 
@@ -145,7 +147,7 @@ A permitted command is not an approved one. The tooling here runs with broad per
 
 ## 6. Code discipline
 
-Smallest change that is correct. Reuse what exists before adding; the codebase already has 140 non-test lib modules and duplicating one is the most common failure mode.
+Smallest change that is correct. Reuse what exists before adding; the codebase already has 141 non-test lib modules and duplicating one is the most common failure mode.
 
 Before adding a dependency, check whether the platform already provides it. Two headless UI libraries already ship side by side (`radix-ui` and `@base-ui/react`) — do not add a third.
 

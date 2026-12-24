@@ -4,7 +4,7 @@ import MetaLandingTracker from '../components/storefront/tracking/MetaLandingTra
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { getStorefrontProduct } from '../lib/catalog';
 import { isInternalLpRootRequest } from '../lib/custom-domains';
-import { deferOffscreenImages, demoteExtraH1, getLandingPageBySlug, parseShortcodes } from '../lib/landing-pages';
+import { deferOffscreenImages, demoteExtraH1, getLandingPageBySlug, landingPreloadImage, parseShortcodes } from '../lib/landing-pages';
 import { productPageRedirect } from '../lib/native-landing-pages';
 import { getStoreSupportWhatsapp } from '../lib/public-store';
 import { resolveAdminSession } from '../lib/admin-session';
@@ -92,6 +92,10 @@ const firstFormSectionId = formSections[0]?.id;
 const htmlCarriesH1 = page.sections.some(
   (section) => section.type === 'html' && /<h1[\s>]/i.test(section.content_html ?? ''),
 );
+const htmlCarriesMain = page.sections.some(
+  (section) => section.type === 'html' && /<main[\s>]/i.test(section.content_html ?? ''),
+);
+const MainTag = htmlCarriesMain ? 'div' : 'main';
 const firstHeadlineSectionId = htmlCarriesH1
   ? undefined
   : page.sections.find(
@@ -143,13 +147,14 @@ const productSchema = buildProductJsonLd({
   },
 });
 const productSchemaJson = JSON.stringify(productSchema).replace(/</g, '\\u003c');
+const preloadHeroImage = landingPreloadImage(page.sections, product, csPhone);
 ---
 
 <BaseLayout
   title={metaTitle}
   description={metaDescription}
   image={product.heroImage}
-  preloadImages={product.heroImage}
+  preloadImages={preloadHeroImage}
   canonical={canonical}
   hideHeader={true}
   hideFooter={true}
@@ -176,6 +181,7 @@ const productSchemaJson = JSON.stringify(productSchema).replace(/</g, '\\u003c')
     formSelector="#checkout-form"
   />
 
+  <MainTag>
   {needsHiddenH1 && <h1 class="sr-only">{metaTitle}</h1>}
 
   {
@@ -224,6 +230,7 @@ const productSchemaJson = JSON.stringify(productSchema).replace(/</g, '\\u003c')
       </div>
     )
   }
+  </MainTag>
 
   <script slot="head" is:inline>
     document.addEventListener('click', (e) => {

@@ -5,6 +5,7 @@ import { validateMetaEventPayload } from '../../lib/meta-event-contract';
 import { getRuntimeEnv } from '../../lib/env';
 import { toE164Digits } from '../../lib/meta-capi';
 import { checkRateLimit, getClientIp, rateLimitHeaders } from '../../lib/rate-limit';
+import { isDeclaredBot } from '../../lib/bot-user-agent';
 import { readMetaBrowserIds } from '../../lib/click-ids';
 import { resolveMetaCountry } from '../../lib/meta-identity';
 import { matchableCustomerEmail } from '../../lib/autolaris-payment';
@@ -108,6 +109,13 @@ export const POST: APIRoute = async ({ request, locals }) => {
     const validated = validateMetaEventPayload(rawPayload, request.url);
     if (validated.ok === false) return json({ success: false, error: validated.error }, 400);
     const payload = validated.value;
+
+    // A crawler runs the page's scripts too, and its PageView is not a visit.
+    // Purchase is exempt: it has to resolve to a stored order below, so what
+    // it reports is real whatever browser placed it.
+    if (payload.eventName !== 'Purchase' && isDeclaredBot(request.headers.get('user-agent'))) {
+      return json({ success: true, skipped: true, reason: 'Automated visitor.' }, 202);
+    }
 
     const adsConfig = await getStoreAdsConfig(locals);
     if (!adsConfig.metaPixelId || !adsConfig.metaCapiToken) {

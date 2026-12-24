@@ -208,6 +208,8 @@ test("A-466a: Tahap 1 stays strictly read-only (chat-orders route not exposed) a
   assert.equal((await callCatalog(locals, "", "catalog-key")).body.error.code, "INVALID_INPUT");
   assert.equal((await callCatalog(locals, "?sku=BAD%0ASKU", "catalog-key")).body.error.code, "INVALID_INPUT");
   assert.equal((await callCatalog(locals, "?sku=OLD-01", "catalog-key")).body.error.code, "SKU_UNRESOLVED");
+  sqlite.exec("UPDATE product_variants SET is_active = 0 WHERE sku = 'SRM-60'");
+  assert.equal((await callCatalog(locals, "?sku=SRM-60", "catalog-key")).body.error.code, "SKU_UNRESOLVED", "a hidden variant is not for sale");
   assert.equal((await callCatalog(locals, "?sku=DOES-NOT-EXIST", "catalog-key")).body.error.code, "SKU_UNRESOLVED");
 
   const entries = audit();

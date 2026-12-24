@@ -236,12 +236,12 @@ function completedNumberFromAbandoned(orderNumber: string): string {
 }
 
 /**
- * A lead is kept 14 days from capture, then deleted with its items and payment
- * rows (owner 2026-11-10, ADR-035; was 7). The hourly cron and
+ * A lead is kept 30 days from capture, then deleted with its items and payment
+ * rows (owner 2026-12-02, ADR-035 amended; 14 since 2026-11-10, 7 before). The hourly cron and
  * `POST /api/admin/orders/retention` are the only paths that delete a lead:
  * the order delete route refuses one, so a lead is never removed early by hand.
  */
-export const ABANDONED_RETENTION_DAYS = 14;
+export const ABANDONED_RETENTION_DAYS = 30;
 
 export async function purgeExpiredAbandonedOrders(
   database: D1Database,
@@ -325,7 +325,7 @@ export async function recordAbandonedOrder(
           `SELECT pv.id, pv.price, pv.product_id
            FROM product_variants pv
            INNER JOIN products p ON p.id = pv.product_id
-           WHERE pv.id = ? AND p.is_active = 1
+           WHERE pv.id = ? AND p.is_active = 1 AND pv.is_active = 1
            LIMIT 1`,
         )
         .bind(input.variantId)
@@ -536,6 +536,7 @@ export async function findOrderVariant(database: D1Database, variantKey: string)
       FROM product_variants pv
       INNER JOIN products p ON p.id = pv.product_id
       WHERE p.is_active = 1
+        AND pv.is_active = 1
         AND (
           CAST(pv.id AS TEXT) = ?
           OR (

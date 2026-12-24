@@ -189,6 +189,14 @@ test("health and schema failures map only to bounded redacted alert state", () =
         ageMinutes: null,
         metrics: { orders: 40, missing: 2 },
       },
+      {
+        id: "meta-dataset",
+        state: "degraded",
+        reason: "foreign-sender",
+        lastAt: null,
+        ageMinutes: null,
+        metrics: { purchaseAtMeta: 5743, purchaseSent: 489, foreignEvents: 2 },
+      },
     ],
     build: {
       version: "test",
@@ -206,6 +214,8 @@ test("health and schema failures map only to bounded redacted alert state", () =
     { id: "google-ads-outbox", state: "firing", reason: "terminal-failures" },
     // Audit 2026-11-10: an order that never became an event is in no queue.
     { id: "meta-purchase-coverage", state: "firing", reason: "orders-without-purchase" },
+    // 2026-12-02: a second sender on the pixel is in no queue either.
+    { id: "meta-dataset", state: "firing", reason: "foreign-sender" },
   ]);
   assert.deepEqual(
     schemaAlertFromError(

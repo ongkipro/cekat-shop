@@ -1,6 +1,6 @@
 # AdsBookCMS Meta Pixel, CAPI, GTM, and Google Ads Specification
 
-> Verified against disk: 2026-12-24 @ `8dac706` (ConsentBase now owns the pre-loader Consent Mode v2 defaults; other sections retain their recorded evidence)
+> Verified against disk: 2026-12-25 @ `bd807eb` + feat/tracking-server-depth (§2 ConsentBase, §10 Data Manager API, §12 declared bots; other sections retain their recorded evidence). Previously: 2026-12-02 @ `d3e9d3c` + fix/meta-window-14 (§16.4 store window measured at 14 days). Previously: 2026-12-02 @ `c923b83` + feat/meta-signal-panel (§16.4 Meta-side comparison and the `meta-dataset` signal; Graph API v27.0). Previously: 2026-11-10 @ `700bc21` (§13 COD sweep and the Meta Purchase metric added; other sections retain their recorded evidence)
 
 This document owns the technical tracking contract for AdsBookCMS-rendered and headless storefronts. It covers event semantics, identity, browser/server boundaries, deduplication, durable delivery, store configuration, and verification. It does not claim attribution certainty, legal compliance, consent applicability, or live provider acceptance.
 
@@ -549,7 +549,7 @@ Consequences to keep in mind:
 
 - there is **no CMP in the repository**, so nothing ever calls `gtag('consent', 'update', …)`. The 500 ms `wait_for_update` window expires with no answer, and EEA/UK visitors stay denied for the whole session.
 - if this store ever advertises into the EEA or UK, a real CMP and an `update` call become mandatory before that traffic can be measured at all.
-- a storefront that needs different behavior must change `GoogleAdsBase.astro`; the region list is compiled into the component, not configurable per store.
+- a storefront that needs different behavior must change `ConsentBase.astro`; the region list is compiled into the component, not configurable per store.
 
 ### Transaction ID deduplication
 
@@ -565,20 +565,43 @@ Consequences to keep in mind:
 3. The server/offline action measures stronger revenue qualification: COD only after `shipping_status = delivered`, online payment only after `payment_status` is paid/settled/success.
 4. The recommended account policy is browser order-created as Secondary and server revenue-qualified as Primary after reconciliation proves the import.
 
-### Google Ads API offline delivery
+### Google offline delivery — Data Manager API
 
-`google-ads-offline.ts` implements OAuth refresh, `v25`
-`uploadClickConversions`, reconciliation, idempotency, and bounded retries.
+`google-ads-offline.ts` implements OAuth refresh, one
+[`events:ingest`](https://developers.google.com/data-manager/api/reference/rest/v1/events/ingest)
+call per conversion, reconciliation, idempotency, and bounded retries.
+Until 1.13.0 it called the Google Ads API's `UploadClickConversions`, which
+[since 2026-06-15](https://developers.google.com/google-ads/api/docs/conversions/upload-offline)
+refuses any integration that had not uploaded before; no install had.
 Migration `0048_google_ads_conversion_outbox.sql` stores one row per order.
 Scheduled maintenance first discovers eligible orders, then drains up to ten due
-rows. HTTP 429 and server/network failures retry with bounded backoff; permanent
-4xx errors and exhausted rows fail closed.
+rows.
 
-The integration is disabled unless every optional environment field is valid:
-customer ID, UPLOAD_CLICKS conversion-action ID, developer token, OAuth client,
-refresh token, and `GOOGLE_ADS_OFFLINE_START_AT`. The start timestamp prevents
-an install from uploading historical orders merely because credentials were
-added. Only orders with a stored `gclid`, `gbraid`, or `wbraid` are queued.
+| Answer | Row |
+| --- | --- |
+| 200 | `sent`. Google accepted it for processing; the cron logs `google-ads-offline-ingested` with the `requestId` |
+| 429, 5xx, network | retried with bounded backoff |
+| 401, 403, or a 400 whose field violation is under `destinations` | the store's access or configuration, true of every row: the batch stops, rows stay pending, and the `google-ads-outbox` signal reports the stall |
+| any other 4xx | `failed`; the same event is refused the same way every time |
+
+**Accepted is not matched.** Google reports an expired click or a click from
+another account only in the request's diagnostics
+(`requestStatus:retrieve?requestId=…`), which nothing here reads yet. A repeated
+`transactionId` is not an error in this API: Google keeps the first event and
+treats a later one as an adjustment.
+
+The integration is disabled unless every environment field is valid: customer
+ID, conversion-action ID, OAuth client, refresh token, and
+`GOOGLE_ADS_OFFLINE_START_AT`; `GOOGLE_ADS_LOGIN_CUSTOMER_ID` is needed only
+for access through a manager account. There is no developer token. The refresh
+token must carry the scope `https://www.googleapis.com/auth/datamanager`; one
+issued for the Google Ads API does not. The customer ID must be the account
+that **owns** the conversion action, not a parent or child of it. The start
+timestamp prevents an install from uploading historical orders merely because
+credentials were added. Only orders with a stored `gclid`, `gbraid`, or
+`wbraid` are queued, and never a void one (`isVoidOrder`): paid and then
+cancelled is money to refund, not a conversion. A row whose
+order is voided while it waits is dropped before the drain.
 
 **The discovery query itself enforces that click-id rule**, and it must. Until
 2026-08-28 the rule lived only in `buildGoogleClickConversion`: the query
@@ -594,7 +617,8 @@ Candidate set and builder now share one definition of eligible.
 No customer identity is uploaded through this server path yet because AdsBookCMS
 does not persist the user's Google consent decision with the order. The offline
 payload contains click identity, merchandise value, currency, canonical order
-number, and observed qualification time. Adding hashed user identifiers requires
+number, and observed qualification time. `consent` is omitted rather than
+claimed, so the account's own default applies. Adding hashed user identifiers requires
 persisted consent plus the account's enhanced-conversions-for-leads prerequisites.
 
 ## 11. CAPI Event Outbox
@@ -653,11 +677,12 @@ the optimisation data they pay Meta to learn from.
 
 Validates through `validateMetaEventPayload()`, then:
 
-1. resolves store ads config; returns a non-error `skipped` response when Pixel ID or CAPI token is unconfigured;
-2. applies the extra Purchase gate against persisted order/payment state;
-3. `enqueueCapiEvent()` → returns `{ deduplicated: true }` if already known;
-4. `deliverCapiEvent()` for immediate delivery;
-5. schedules `drainCapiOutbox()` through `locals.cfContext.waitUntil()`.
+1. answers `skipped` to a declared crawler or headless browser (`src/lib/bot-user-agent.ts`) before anything is stored. Purchase is exempt because it must resolve to a stored order. Agents that imitate a browser pass; the browser Pixel is not filtered;
+2. resolves store ads config; returns a non-error `skipped` response when Pixel ID or CAPI token is unconfigured;
+3. applies the extra Purchase gate against persisted order/payment state;
+4. `enqueueCapiEvent()` → returns `{ deduplicated: true }` if already known;
+5. `deliverCapiEvent()` for immediate delivery;
+6. schedules `drainCapiOutbox()` through `locals.cfContext.waitUntil()`.
 
 Rejected before any outbound call: unsupported event names, malformed event IDs, cross-origin source URLs, invalid product IDs, invalid values/currency, oversized customer payloads.
 
@@ -1004,7 +1029,7 @@ event coverage, deduplication and freshness that Events Manager shows
 ([reference](https://developers.facebook.com/docs/marketing-api/conversions-api/dataset-quality-api)):
 
 ```
-GET https://graph.facebook.com/v26.0/dataset_quality
+GET https://graph.facebook.com/<META_GRAPH_API_VERSION>/dataset_quality
     ?dataset_id=<pixel id>
     &fields=web{event_name,event_match_quality{composite_score,match_key_feedback{identifier,coverage{percentage}}},event_coverage{percentage,goal_percentage},dedupe_key_feedback{dedupe_key,browser_events_with_dedupe_key{percentage},server_events_with_dedupe_key{percentage}},data_freshness{upload_frequency}}
     &access_token=<the store's CAPI token>
@@ -1047,3 +1072,50 @@ How to read it, and what not to do about it:
   the suspect, unverified (revenleather.com, the Shopify store, may share it;
   it is out of scope for this product). `SubscribedButtonClick` is Meta's
   automatic event and can be turned off in Events Manager → Settings.
+
+### 16.4 A second sender on the pixel: compare Meta's count with the outbox (2026-12-02)
+
+The outbox proves what this store delivered. It cannot see another sender on
+the same pixel — another site, a hosted order form, a partner or Meta-enabled
+CAPI connection — and Meta optimises on those events all the same.
+
+It was found on another store whose own outbox was healthy while Meta counted far more server events than that store
+had sent. The figures stay in the private product repository.
+
+The aggregate counts do not identify a sender. The token used for the audit could read dataset quality but not the per-source breakdown. Compare event sources and integrations in Events Manager before changing any connection.
+
+**Window: 14 days, measured.** Meta documents `event_delay.total_events` as
+the last seven days, but its counts match the store's **14-day** outbox count
+for the events no other source sends. Re-read on 2026-12-02 after 1.12.1:
+
+| Event | At Meta | Store 7 d | Store 14 d | Store 30 d |
+| --- | ---: | ---: | ---: | ---: |
+| InitiateCheckout | 604 | 319 | 606 | 1,154 |
+| AddToCart | 909 | 508 | 935 | 1,836 |
+| ViewContent | 20,905 | 12,172 | 20,871 | 37,664 |
+| Purchase | 5,721 | 248 | 489 | 905 |
+| PageView | 86,723 | 12,780 | 22,081 | 39,864 |
+
+1.12.1 (#201) followed the docs and counted seven days, which flagged all
+five events, three of them falsely. 1.12.2 counts 14 again
+(`STORE_SENT_WINDOW_DAYS`); a regression test replays this table and fails on
+7 and on 30. Thirty would over-count the store and hide smaller excesses. The
+window has nothing to do with how long leads (30 days, ADR-035) or outbox rows
+(30 days) are kept.
+
+**What ships.** `src/lib/meta-dataset-quality.ts` reads the Dataset Quality API
+with the stored token and compares each of the store's five server events with
+the outbox. A count discrepancy is flagged when Meta's count exceeds the store's by
+`FOREIGN_RATIO` 1.5× plus `FOREIGN_FLOOR` 50. It surfaces in two places:
+
+- `/admin/ads/meta` → **Kualitas sinyal**: per event, Meta's count, the
+  store's, EMQ, `event_id` share and Meta's phone/external_id coverage, plus
+  Meta's diagnostics, loaded on demand (`GET /api/admin/ads?view=signal`).
+- The `meta-dataset` health signal on `/admin/status` and the webhook alert:
+  `degraded` / `foreign-sender`, `unknown` when Meta cannot be asked
+  (`dataset-unreadable`) — a refusal is a missing read, never a delivery fault.
+
+The token is sent to Meta only; it never appears in a response, a report or an
+error message (`meta-dataset-quality.test.ts` asserts all three).
+
+**Not resolved by code.** The `foreign-sender` reason is retained for webhook compatibility. It identifies an excess count, not a sender. Dataset event counts are not attributed conversions and cannot establish the effect on ROAS.

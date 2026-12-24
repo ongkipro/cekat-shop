@@ -1,6 +1,6 @@
 # Architecture Decision Record — AdsBookCMS
 
-> Verified against disk: 2026-12-18 @ `91774f6` (ADR-037 WIB daily lead cap query, ADR-038 lp_only custom domains inside single-install D1, ADR-039 orthogonal CS closing status; earlier ADRs retain their recorded evidence)
+> Verified against disk: 2026-12-18 @ `91774f6` (ADR-037 WIB daily lead cap query, ADR-038 lp_only custom domains inside single-install D1, ADR-039 orthogonal CS closing status; earlier ADRs retain their recorded evidence) Merged with the product: 2026-12-02 @ `5ceef10` + feat/lead-retention-30 (ADR-035 amended: leads kept 30 days). Previously: 2026-11-10 @ `700bc21` (ADR-035 leads kept 14 days, ADR-036 COD Purchase is sent at checkout; earlier ADRs retain their recorded evidence)
 
 Append-only. One decision per entry. A decision is recorded here only when it constrains future work; implementation detail belongs in `ARCHITECTURE.md`, remaining work in `UNIMPLEMENTED_SPECS.md`.
 
@@ -1306,7 +1306,7 @@ region (`wrangler d1 info`) are the two things to re-check. Each install's
 `wrangler.jsonc` is its own (keepours), so the fleet changes one install at a
 time.
 
-## ADR-035 — A lead is kept 14 days and is never deleted by hand
+## ADR-035 — A lead is kept 30 days and is never deleted by hand
 
 **Date:** 2026-11-10 · **Status:** Accepted (Paduka: "lead jangan pernah di
 hapus", then "pesanan tertinggal boleh di hapus setelah 14 hari tercreate").
@@ -1330,6 +1330,14 @@ source scan test fails if a third `DELETE FROM orders` appears.
 days; a 30- or 90-day period still under-counts leads older than that and
 reads a higher closing rate. A lead's name, phone and address are kept twice
 as long as before.
+
+**Amendment (2026-12-02, 1.12.1, Paduka: "data/order tertinggal buat 30 hari
+penyimpanan").** `ABANDONED_RETENTION_DAYS` is 30. Lead figures are now
+complete for any Insights period up to 30 days, which covers the default
+30-day reports; a 90-day period still under-counts. A lead's personal data is
+kept about twice as long as under the 14-day rule. The never-by-hand rule and
+the two-`DELETE` source scan are unchanged. Existing leads simply live longer
+from the first cron after deploy: nothing already deleted comes back.
 
 ## ADR-036 — The COD Purchase leaves the server at checkout
 
