@@ -1,30 +1,13 @@
 {
-  // AdsBookCMS — product template.
-  //
-  // This file is a TEMPLATE, not a deployment. One install = one Worker = one
-  // store. It is deployable as-is through the "Deploy to Cloudflare" button
-  // (README, ADR-026): Cloudflare copies the repository into the operator's own
-  // account, creates the D1, KV and R2 resources below, replaces the all-zero
-  // ids with the real ones, and deploys. The operator then opens the Worker's
-  // URL and finishes in the /install wizard.
-  //
-  // The CLI path (INSTALLATION.md) creates the same resources by hand:
-  //   npx wrangler d1 create <store>-d1
-  //   npx wrangler kv namespace create SESSION
-  //   npx wrangler r2 bucket create <store>-assets
-  // then pastes the printed ids below.
-  //
-  // The all-zero ids are the one thing that must never deploy: they are what a
-  // merge from the product looks like inside an install, and the deploy
-  // preflight refuses them (src/lib/deploy-preflight.ts).
+  // cekat.shop: the live store's real configuration, not a template. Deploying
+  // it changes the live store (RELEASE.md). Resource ids are not secrets.
   //
   // Binding NAMES are fixed across every install — OMS_DB, SESSION,
   // ASSET_BUCKET, AI, ASSETS — because the application resolves them by name.
   // Only the resource names and ids differ.
   "$schema": "./node_modules/wrangler/config-schema.json",
 
-  // Unique within the Cloudflare account. The button lets the operator rename
-  // it; the default is a real, deployable name rather than a placeholder.
+  // The live Worker. Renaming it creates a new Worker and drops the domains.
   "name": "cekat-shop",
   // Olando. The login has eight accounts; pinning stops a deploy landing in another one.
   "account_id": "6d2e1dceaca44bccc9dd50face79a924",

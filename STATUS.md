@@ -2,7 +2,18 @@
 
 State: IN_PROGRESS
 
-> Verified against disk: 2026-11-02 @ `f333530` (product `main` has PRs #167-#171 not yet on any install; installs run 1.9.2 plus PRs #157-#164 on eleven of the twelve; fleet registry in `docs/FLEET.md`; the sections below retain their dated evidence)
+> Verified against disk: 2026-12-25 @ `f41920b` (top entry only; the sections below retain their dated evidence)
+
+## 2026-12-25 — cekat.shop runs 1.13.0; ready for other contributors
+
+- **Live:** Worker `3b925f7b`, 89/89 migrations. Storefront, product, landing pages, admin login and the bot filter were
+  checked on the live site; ordering was checked only on a local Worker for this version.
+- **Repository:** a clean clone with no login installs, passes its tests and serves a seeded local store.
+- **Open, owner only:** Google Ads offline conversions are built but inactive until the account id, conversion action id
+  and OAuth credentials (`datamanager` scope) are set as Worker secrets (`TASKS.md` A-228).
+- **Not proven:** a real ad click followed through to an order, on Meta or Google.
+
+Entries below came with the product and describe other stores.
 
 ## 2026-11-10 — PR #191 (COD Purchase at checkout) live on agritani.shop only
 

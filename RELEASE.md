@@ -6,10 +6,10 @@ This document is the single owner of how a change reaches production. It replace
 
 ## Install record — cekat.shop
 
-- Adopted product ref: `product/main` @ `3e73f04` (AdsBookCMS 1.7.13), 2026-10-28.
+- Product version: AdsBookCMS **1.13.0** (`9995fb6`), live 2026-12-25 as Worker version `3b925f7b`. First adopted 1.7.13 on 2026-10-28.
 - Worker `cekat-shop`; D1 `cekat-shop-d1`; KV `cekat-shop-session` (binding `SESSION`); R2 `cekat-shop-assets`.
 - Domains: `cekat.shop`, `www.cekat.shop` (custom domains declared in `wrangler.jsonc` `routes`).
-- Remotes: `origin` = this install's repository; `product` = AdsBookCMS, push disabled. Update by `git fetch product && git merge product/main` (§7).
+- Remotes: `origin` = this install's repository; `product` = AdsBookCMS, push disabled. Product updates are the owner's job: the product is private and this repository is public, so they arrive as one reviewed squash commit, never as a merge of the product branch.
 - Deploy by hand with `npm run deploy`; no push deploy workflow.
 - Cloudflare account: **Olando** (`6d2e1dceaca44bccc9dd50face79a924`), moved from "ongkiardiansyah Main" on 2026-12-21; `account_id` is pinned in `wrangler.jsonc`. Pre-move D1 export and R2 copy: `/data/backups/cekat-shop-move-20261220/` (device-local). The old account's Worker, D1, KV and R2 stay until the owner approves deleting them.
 
@@ -21,11 +21,16 @@ Needs GitHub `write` on `ongkipro/cekat-shop`, a Cloudflare login that lists **O
 ```bash
 git switch main && git pull --ff-only
 npm ci                       # after every pull that changes package-lock.json
-npm run check && npm test
+npm run check && npm test && npm run build
 git add <files> && git commit -m "..." && git push
-npm run deploy               # live immediately; a push alone deploys nothing
+gh run watch                 # wait for Verify to pass
+npm run deploy               # LIVE at once, with the owner's yes; a push alone deploys nothing
 ```
 
+- One person deploys at a time, from an up-to-date `main`: a deploy replaces the whole Worker, so an older tree would
+  take back someone else's change.
+- After it, open `/`, a product, a landing page and `/hello` on cekat.shop. If something is broken, see §5 Rollback; it
+  returns the code, not the database.
 - The preflight refuses a tree that is behind `origin/main` or has uncommitted changes. Pull or commit; do not override it.
 - The repository is **public**: never commit a token, `.dev.vars`, `.env` or a customer export. GitHub push protection
   rejects tokens it recognises.
@@ -34,6 +39,9 @@ npm run deploy               # live immediately; a push alone deploys nothing
 ---
 
 ## 1. The one release path
+
+> From here on the text is the product's. Where it says "this repository", read `ongkipro/adsbookcms`; for cekat.shop the
+> install record above wins.
 
 ```
 this repo:   push to main → .github/workflows/ci.yml → npm ci → npm run check → npm test → npm run build → stop
