@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { APIRoute } from 'astro';
 import { captureMetaOrderContext, serializeMetaOrderContext } from '../../../lib/meta-order-context';
 import { handleOptions, headlessError, headlessOk, validateHeadlessRequest } from '../../../lib/headless-api';
@@ -66,9 +67,9 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
     const parsed = orderSubmitSchema.safeParse(body);
     if (!parsed.success) {
-      return validation.finalize(headlessError(parsed.error.errors[0]?.message || 'Data order tidak valid.', 422, {
+      return validation.finalize(headlessError(parsed.error.issues[0]?.message || 'Data order tidak valid.', 422, {
         code: 'VALIDATION_ERROR',
-        errors: parsed.error.format(),
+        errors: z.formatError(parsed.error),
       }, validation.corsHeaders));
     }
 

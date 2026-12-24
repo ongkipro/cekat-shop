@@ -13,6 +13,24 @@ This document is the single owner of how a change reaches production. It replace
 - Deploy by hand with `npm run deploy`; no push deploy workflow.
 - Cloudflare account: **Olando** (`6d2e1dceaca44bccc9dd50face79a924`), moved from "ongkiardiansyah Main" on 2026-12-21; `account_id` is pinned in `wrangler.jsonc`. Pre-move D1 export and R2 copy: `/data/backups/cekat-shop-move-20261220/` (device-local). The old account's Worker, D1, KV and R2 stay until the owner approves deleting them.
 
+### Commit, push, deploy as a collaborator
+
+Needs GitHub `write` on `ongkipro/cekat-shop`, a Cloudflare login that lists **Olando**
+(`npx wrangler whoami`), and Node >= 22.23.4.
+
+```bash
+git switch main && git pull --ff-only
+npm ci                       # after every pull that changes package-lock.json
+npm run check && npm test
+git add <files> && git commit -m "..." && git push
+npm run deploy               # live immediately; a push alone deploys nothing
+```
+
+- The preflight refuses a tree that is behind `origin/main` or has uncommitted changes. Pull or commit; do not override it.
+- The repository is **public**: never commit a token, `.dev.vars`, `.env` or a customer export. GitHub push protection
+  rejects tokens it recognises.
+- `ongkipro/adsbookcms` is private. `git fetch product` fails without access to it and is not needed to deploy.
+
 ---
 
 ## 1. The one release path

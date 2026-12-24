@@ -42,7 +42,7 @@ const cleanLabel = z
 
 export const opsCommerceQuoteSchema = z
   .object({
-    variant_id: z.number().int().positive().safe(),
+    variant_id: z.number().int().positive(),
     quantity: z.number().int().min(1).max(100),
     district: cleanLabel,
     city: cleanLabel,
