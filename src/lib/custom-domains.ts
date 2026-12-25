@@ -153,6 +153,8 @@ export function isCanonicalOrLocalHost(
 }
 
 const LP_ONLY_EXACT_ALLOWLIST = new Set([
+  "/full-form",
+  "/full-form/",
   "/payment",
   "/payment/",
   "/thanks",

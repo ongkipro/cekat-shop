@@ -8,13 +8,34 @@ import '../styles/form-hybrid.css';
 import { catalogProductIdOrNull } from '../lib/catalog-feed';
 export const prerender = false;
 
+const lpOnlyDomain =
+  Astro.locals.customDomain?.mode === 'lp_only' ? Astro.locals.customDomain : null;
+const lpOnlyNotFound = () =>
+  new Response('Not Found', {
+    status: 404,
+    headers: {
+      'content-type': 'text/plain; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-robots-tag': 'noindex, nofollow',
+    },
+  });
+
 const productKey = Astro.url.searchParams.get('product_id')?.trim();
-if (!productKey) return Astro.redirect('/produk');
+if (!productKey) return lpOnlyDomain ? lpOnlyNotFound() : Astro.redirect('/produk');
 const variantKey = Astro.url.searchParams.get('variant_id')?.trim() || Astro.url.searchParams.get('variant')?.trim();
 const product = await getStorefrontProduct(Astro.locals, productKey);
-if (!product) return Astro.redirect('/produk');
+const productAllowedOnDomain =
+  !lpOnlyDomain ||
+  (product != null &&
+    (lpOnlyDomain.allowedProductIds.has(String(product.catalogId)) ||
+      lpOnlyDomain.allowedProductIds.has(String(product.productId))));
+if (!product || !productAllowedOnDomain) {
+  return lpOnlyDomain ? lpOnlyNotFound() : Astro.redirect('/produk');
+}
 const selectedVariant = resolveFormVariant(product, variantKey);
-if (!selectedVariant) return Astro.redirect(`/produk/${product.slug}`);
+if (!selectedVariant) {
+  return lpOnlyDomain ? lpOnlyNotFound() : Astro.redirect(`/produk/${product.slug}`);
+}
 ---
 
 <BaseLayout

@@ -3,6 +3,11 @@ import { META_EXTERNAL_ID_COOKIE } from "../lib/click-ids.ts";
 import { normalizePhone } from "../lib/validation";
 import { formatIdr } from "../lib/format-idr";
 import { pushGtmEcomEvent } from "../lib/gtm";
+import {
+  MIDDLE_PAYMENT_HANDOFF_KEY,
+  type MiddlePaymentOption,
+  visibleMiddlePaymentOptions,
+} from "../lib/form-middle-payment";
 import { isValidWa62, missingCheckoutContact } from "../lib/validation";
 import { navigateAfterCheckout } from "../lib/checkout-navigation";
 import {
@@ -19,6 +24,7 @@ type MiddleFormConfig = {
   productName: string;
   province: string;
   codDisabledProvinceCodes: string[];
+  isCodEnabled?: boolean;
 };
 
 function readStablePromoStock(productSlug: string) {
@@ -98,7 +104,121 @@ function initMiddleOrderFormInstance(
       : null);
   if (!parsedConfig) return;
   const { productSlug, productId, productName, province } = parsedConfig;
+  const paymentBlock = formRoot.querySelector<HTMLElement>(
+    "[data-middle-payment-method-block]",
+  );
+  const paymentOptionsEl = formRoot.querySelector<HTMLElement>(
+    "[data-middle-payment-options]",
+  );
+  const paymentMethodInput = formRoot.querySelector<HTMLInputElement>(
+    "[data-middle-payment-method]",
+  );
+  const paymentHelp = formRoot.querySelector<HTMLElement>(
+    "[data-middle-payment-help]",
+  );
   const fmt = formatIdr;
+  const FALLBACK_MIDDLE_COD_OPTION: MiddlePaymentOption = {
+    code: "cod",
+    payment_method: "cod",
+    name: "COD (Bayar di Tempat)",
+    description: "Bayar tunai saat barang tiba",
+    is_active: true,
+  };
+  const fallbackMiddlePaymentOptions: MiddlePaymentOption[] =
+    parsedConfig.isCodEnabled === false ? [] : [FALLBACK_MIDDLE_COD_OPTION];
+  let middlePaymentOptions: MiddlePaymentOption[] = [...fallbackMiddlePaymentOptions];
+  let selectedMiddlePayment: MiddlePaymentOption | null =
+    visibleMiddlePaymentOptions(
+      middlePaymentOptions,
+      province,
+      parsedConfig.codDisabledProvinceCodes || [],
+    )[0] ?? null;
+  const radioName = `${parsedConfig.instanceId || "middle"}-payment-choice`;
+  const escapeHtml = (value: unknown) =>
+    String(value ?? "").replace(/[&<>"']/g, (character) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" } as Record<string, string>)[
+        character
+      ] || character,
+    );
+  const paymentLabel = (option: MiddlePaymentOption) => {
+    if (option.payment_method === "cod") return "COD (Bayar di Tempat)";
+    return option.name || option.bank_code || "Pembayaran online";
+  };
+  const renderMiddlePaymentOptions = () => {
+    if (!paymentBlock || !paymentOptionsEl) return;
+    const visible = visibleMiddlePaymentOptions(
+      middlePaymentOptions,
+      province,
+      parsedConfig.codDisabledProvinceCodes || [],
+    );
+    paymentBlock.hidden = false;
+    paymentOptionsEl.innerHTML = "";
+    if (!visible.length) {
+      selectedMiddlePayment = null;
+      if (paymentMethodInput) paymentMethodInput.value = "";
+      paymentHelp?.setAttribute("hidden", "");
+      paymentOptionsEl.innerHTML =
+        '<p class="rounded-none border border-[#f2c4c4] bg-[#fdf1f1] p-3 text-sm font-semibold text-[#a12626]">Metode pembayaran untuk wilayah ini belum tersedia. Hubungi admin untuk bantuan.</p>';
+      syncSubmitState();
+      return;
+    }
+    const current =
+      visible.find((option) => option.code === selectedMiddlePayment?.code) ||
+      visible[0];
+    selectedMiddlePayment = current;
+    if (paymentMethodInput) paymentMethodInput.value = current.payment_method;
+    paymentOptionsEl.innerHTML = visible
+      .map((option) => {
+        const selected = option.code === current.code ? " checked" : "";
+        const description = option.description || "";
+        return `<label class="payment-option${selected ? " is-selected" : ""}">
+          <input type="radio" name="${escapeHtml(radioName)}" value="${escapeHtml(option.code)}"${selected} data-payment-code="${escapeHtml(option.code)}">
+          <span class="payment-option-copy">
+            <span class="payment-option-radio" aria-hidden="true"></span>
+            <span class="payment-option-main">
+              <strong class="payment-option-label">${escapeHtml(paymentLabel(option))}</strong>
+              ${description ? `<small class="payment-option-desc">${escapeHtml(description)}</small>` : ""}
+            </span>
+          </span>
+        </label>`;
+      })
+      .join("");
+    paymentOptionsEl.querySelectorAll<HTMLInputElement>("[data-payment-code]").forEach((input) => {
+      input.addEventListener("change", () => {
+        const next = visible.find((option) => option.code === input.dataset.paymentCode);
+        if (!next) return;
+        selectedMiddlePayment = next;
+        if (paymentMethodInput) paymentMethodInput.value = next.payment_method;
+        paymentHelp?.toggleAttribute("hidden", next.payment_method === "cod");
+        const chosenLabel = input.closest(".payment-option");
+        paymentOptionsEl.querySelectorAll<HTMLElement>(".payment-option").forEach((label) => {
+          label.classList.toggle("is-selected", label === chosenLabel);
+        });
+        syncSubmitState();
+      });
+    });
+    paymentHelp?.toggleAttribute("hidden", current.payment_method === "cod");
+    syncSubmitState();
+  };
+  const loadMiddlePaymentOptions = async () => {
+    try {
+      const response = await fetch("/api/payment-methods", { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const payload = (await response.json().catch(() => null)) as {
+        success?: boolean;
+        data?: MiddlePaymentOption[];
+      } | null;
+      if (!payload || payload.success === false || !Array.isArray(payload.data)) {
+        throw new Error("invalid payment-methods payload");
+      }
+      middlePaymentOptions = payload.data.filter(
+        (option) => option && option.is_active !== false,
+      );
+    } catch {
+      middlePaymentOptions = [...fallbackMiddlePaymentOptions];
+    }
+    renderMiddlePaymentOptions();
+  };
   const isValidName = (value: string) =>
     /^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s'.-]{2,119}$/.test(value) &&
     /[A-Za-zÀ-ÿ]{2}/.test(value);
@@ -487,8 +607,16 @@ function initMiddleOrderFormInstance(
       return { disabled: true, label: "Lengkapi No. WA Terlebih Dahulu" };
     if (missing === "address")
       return { disabled: true, label: "Lengkapi Alamat Terlebih Dahulu" };
+    if (!selectedMiddlePayment)
+      return { disabled: true, label: "Metode Pembayaran Belum Tersedia" };
 
-    return { disabled: false, label: "Buat Order Sekarang" };
+    return {
+      disabled: false,
+      label:
+        selectedMiddlePayment.payment_method === "cod"
+          ? "Buat Order Sekarang"
+          : "Lanjut ke Pembayaran",
+    };
   };
 
   const syncSubmitState = () => {
@@ -571,6 +699,7 @@ function initMiddleOrderFormInstance(
   };
 
   applyQueryPrefill();
+  void loadMiddlePaymentOptions();
 
   applyPromoStock(formRoot, productSlug);
   tick();
@@ -725,7 +854,39 @@ function initMiddleOrderFormInstance(
       return;
     }
 
+    if (!selectedMiddlePayment) {
+      errorEl.textContent =
+        "Metode pembayaran belum tersedia untuk wilayah ini. Silakan coba lagi atau hubungi admin.";
+      errorEl.hidden = false;
+      setSubmitting(false);
+      return;
+    }
     phoneInput.value = customerPhone;
+    if (selectedMiddlePayment.payment_method !== "cod") {
+      try {
+        sessionStorage.setItem(
+          MIDDLE_PAYMENT_HANDOFF_KEY,
+          JSON.stringify({
+            productSlug,
+            customerName,
+            customerPhone,
+            address,
+            paymentMethod: selectedMiddlePayment.payment_method,
+            paymentChannel: selectedMiddlePayment.channel_code || "",
+            sellerBankAccountId: selectedMiddlePayment.seller_bank_account_id || null,
+            createdAt: Date.now(),
+          }),
+        );
+      } catch {
+        // The full form remains usable; the buyer will re-enter the fields.
+      }
+      const target = new URL("/full-form", window.location.origin);
+      target.searchParams.set("product_id", productSlug);
+      if (checked.value) target.searchParams.set("variant_id", String(checked.value));
+      setSubmitting(true, "Membuka pembayaran...");
+      navigateAfterCheckout(target.toString());
+      return;
+    }
     maybeTrackAddToCart();
     if (hasQualifiedIdentity()) {
       void trackMeta("InitiateCheckout", {

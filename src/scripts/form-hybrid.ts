@@ -1,6 +1,10 @@
 import { buildMetaAdvancedMatching } from "../lib/meta-identity.ts";
 import { META_EXTERNAL_ID_COOKIE } from "../lib/click-ids.ts";
 import { formatIdr } from "../lib/format-idr";
+import {
+  MIDDLE_PAYMENT_HANDOFF_KEY,
+  parseMiddlePaymentHandoff,
+} from "../lib/form-middle-payment";
 import { normalizePhone } from "../lib/validation";
 import { buyerPaymentAdminFee, calculateCodFeeBreakdown } from "../lib/payment-fee-policy";
 import { paymentBrandAsset } from "../lib/payment-brand";
@@ -635,6 +639,28 @@ function initHybridOrderFormInstance(formRoot: HTMLElement) {
     warehouseUniqueId: "",
   };
 
+  const pendingMiddlePayment = (() => {
+    try {
+      const raw = sessionStorage.getItem(MIDDLE_PAYMENT_HANDOFF_KEY);
+      if (!raw) return null;
+      const value = parseMiddlePaymentHandoff(raw, config.productSlug);
+      if (!value) {
+        try {
+          sessionStorage.removeItem(MIDDLE_PAYMENT_HANDOFF_KEY);
+        } catch {}
+        return null;
+      }
+      if (customerNameInput && value.customerName) customerNameInput.value = value.customerName;
+      if (phoneInput && value.customerPhone) phoneInput.value = value.customerPhone;
+      if (addressInput && value.address) addressInput.value = value.address;
+      return value;
+    } catch {
+      try {
+        sessionStorage.removeItem(MIDDLE_PAYMENT_HANDOFF_KEY);
+      } catch {}
+      return null;
+    }
+  })();
 
   let districtSearchTimer: ReturnType<typeof setTimeout> | null = null;
   let districtSearchSeq = 0;
@@ -1831,9 +1857,31 @@ function initHybridOrderFormInstance(formRoot: HTMLElement) {
       }
       const next = parsePaymentOptions(payload);
       state.paymentOptions = next.length ? next : [...FALLBACK_PAYMENT_OPTIONS];
+      if (pendingMiddlePayment) {
+        const requested = state.paymentOptions.find(
+          (option) =>
+            option.paymentMethod === pendingMiddlePayment.paymentMethod &&
+            (option.channelCode || "") === (pendingMiddlePayment.paymentChannel || "") &&
+            (option.sellerBankAccountId || null) ===
+              (pendingMiddlePayment.sellerBankAccountId || null),
+        );
+        if (requested) {
+          state.paymentMethod = requested.paymentMethod;
+          state.paymentChannel = requested.channelCode || "";
+          state.sellerBankAccountId = requested.sellerBankAccountId || null;
+        }
+        try {
+          sessionStorage.removeItem(MIDDLE_PAYMENT_HANDOFF_KEY);
+        } catch {}
+      }
     })
     .catch(() => {
       state.paymentOptions = [...FALLBACK_PAYMENT_OPTIONS];
+      if (pendingMiddlePayment) {
+        try {
+          sessionStorage.removeItem(MIDDLE_PAYMENT_HANDOFF_KEY);
+        } catch {}
+      }
     })
     .finally(() => {
       syncVisiblePaymentOptions();

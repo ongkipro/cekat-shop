@@ -188,6 +188,48 @@ export const POST: APIRoute = async ({ request, locals }) => {
     resolveGeoLocation(request),
     loadStoreCodDisabledProvinceCodes(database),
   ]);
+  let storeCodRow: { is_cod_enabled?: number | null } | null;
+  try {
+    storeCodRow = await database
+      .prepare("SELECT is_cod_enabled FROM stores ORDER BY id LIMIT 1")
+      .first<{ is_cod_enabled?: number | null }>();
+  } catch (error) {
+    console.error("submit-middle-order:store-cod-check", error);
+    return json(
+      {
+        success: false,
+        error:
+          "Gagal memverifikasi pengaturan pembayaran toko. Silakan coba lagi.",
+        code: "DATABASE_UNAVAILABLE",
+      },
+      503,
+    );
+  }
+  const codEnabledValue =
+    storeCodRow && storeCodRow.is_cod_enabled != null
+      ? Number(storeCodRow.is_cod_enabled)
+      : Number.NaN;
+  if (!Number.isFinite(codEnabledValue)) {
+    return json(
+      {
+        success: false,
+        error: "Pengaturan pembayaran toko belum tersedia.",
+        code: "DATABASE_UNAVAILABLE",
+      },
+      503,
+    );
+  }
+  if (codEnabledValue !== 1) {
+    return json(
+      {
+        success: false,
+        error:
+          "Metode COD sedang dinonaktifkan untuk toko ini. Silakan pilih pembayaran online.",
+        code: "COD_DISABLED",
+      },
+      422,
+    );
+  }
   const detectedExcludedArea = detectExcludedAreaInText(
     address,
     disabledProvinceCodes,

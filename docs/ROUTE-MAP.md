@@ -234,7 +234,7 @@ The [Modules](#modules) section is the same book read from the other side.
 
 ## Modules
 
-150 modules under `src/lib`; 18 without a sibling test.
+151 modules under `src/lib`; 18 without a sibling test.
 `used by` lists routes importing the module directly — a module used by nothing
 is either transitive (imported by another lib) or dead, and only reading tells which.
 
@@ -286,6 +286,7 @@ is either transitive (imported by another lib) or dead, and only reading tells w
 | `env` | 4 | — | ✓ | `/` `/produk/[slug]` `/[slug]` `/hybrid-form` `/assets/[...key]` `/media/[...key]` `/hello` `/api/form-config` `/api/geo-province` `/api/install` `/api/locations` `/api/meta-event` `/api/ops/v1/orders` `/api/ops/v1/orders/[number]` `/api/ops/v1/orders/[number]/cs-closing` `/api/order-status` `/api/payment-methods` `/api/record-abandoned-order` `/api/shipping-rates` `/api/submit-middle-order` `/api/submit-order` `/api/v1/checkout` `/api/v1/geo/shipping-rates` `/api/v1/orders/status` `/api/v1/storefront` `/api/v1/tracking/events` `/api/webhooks/autolaris` `/admin/check` `/admin/dashboard` `/admin/products` `/admin/settings/plugins/csai-webhooks` `/admin/settings/plugins/kelola` `/admin/status` `/api/admin/abandoned-orders` `/api/admin/access` `/api/admin/ads` `/api/admin/analytics` `/api/admin/check` `/api/admin/content` `/api/admin/expeditions` `/api/admin/health` `/api/admin/health/check` `/api/admin/health/status` `/api/admin/insights/cs` `/api/admin/landing-pages` `/api/admin/landing-pages/[id]` `/api/admin/logout` `/api/admin/media` `/api/admin/notifications` `/api/admin/ongkir` `/api/admin/order-reasons` `/api/admin/orders` `/api/admin/orders/[id]` `/api/admin/orders/[id]/follow-up` `/api/admin/orders/attention` `/api/admin/orders/export` `/api/admin/orders/manual` `/api/admin/orders/retention` `/api/admin/payment-reconciliation` `/api/admin/plugins` `/api/admin/plugins/csai-webhooks` `/api/admin/plugins/kelola` `/api/admin/products` `/api/admin/profile` `/api/admin/rules` `/api/admin/seller-bank-accounts` `/api/admin/settings` `/api/admin/settings/anti-spam` `/api/admin/settings/developer` `/api/admin/settings/domains` `/api/admin/shipping` `/api/admin/upload-r2` `/api/admin/warehouses` `/api/admin/whatsapp-numbers` |
 | `excluded-area` | 1 | — | ✓ | `/api/submit-middle-order` |
 | `form-config` | 7 | — | ✓ | `/embed/form` `/full-form` `/hybrid-form` `/middle-form` `/api/form-config` |
+| `form-middle-payment` | 6 | — | ✓ | — |
 | `form-mode` | 8 | `stores` | ✓ | `/produk/[slug]` `/geoipform` `/hybrid-form` `/api/form-config` `/api/geo-province` `/api/submit-middle-order` `/api/submit-order` `/api/v1/checkout` `/api/v1/storefront` `/api/admin/abandoned-orders` `/api/admin/orders/manual` |
 | `format-idr` | 1 | — | ✓ | `/payment` `/produk` |
 | `geo` | 4 | — | ✓ | `/produk/[slug]` `/api/submit-middle-order` |

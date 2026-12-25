@@ -31,9 +31,18 @@ const defaultVariant = resolveFormVariant(product, selectedVariantId) || cheapes
 const defaultComparePrice = defaultVariant.comparePrice ?? defaultVariant.price;
 const defaultHasDiscount = defaultComparePrice > defaultVariant.price;
 const database = getRuntimeEnv(Astro.locals)?.OMS_DB as D1Database | undefined;
-const codDisabledProvinceCodes =
-  codDisabledProvinceCodesProp ??
-  await loadStoreCodDisabledProvinceCodes(database);
+const [codDisabledProvinceCodes, storeCodRow] = await Promise.all([
+  codDisabledProvinceCodesProp !== undefined
+    ? Promise.resolve(codDisabledProvinceCodesProp)
+    : loadStoreCodDisabledProvinceCodes(database),
+  database?.prepare
+    ? database
+        .prepare('SELECT is_cod_enabled FROM stores ORDER BY id LIMIT 1')
+        .first<{ is_cod_enabled?: number | null }>()
+        .catch(() => null)
+    : Promise.resolve(null),
+]);
+const isCodEnabled = !storeCodRow || Number(storeCodRow.is_cod_enabled) !== 0;
 const instanceId = `middle-${product.slug}-${embedded ? 'embedded' : 'standalone'}`;
 const RootTag = embedded ? 'section' : 'main';
 const formId = embedded ? `${instanceId}-form` : 'middle-form';
@@ -134,7 +143,23 @@ const fieldUid = crypto.randomUUID().slice(0, 8);
           </div>
         </section>
 
-        <input type="hidden" name="payment_method" value="cod" />
+        <input type="hidden" name="payment_method" value="cod" data-middle-payment-method />
+
+        <section class="form-block" data-middle-payment-method-block hidden>
+          <div class="inner-card">
+            <div class="space-y-3 payment-block">
+              <div class="payment-block-anchor" aria-hidden="true">
+                <span></span>
+                <small>Pilih cara bayar</small>
+                <span></span>
+              </div>
+              <div class="payment-options" data-middle-payment-options></div>
+              <p class="text-xs text-[#666]" data-middle-payment-help hidden>
+                Pembayaran online dilanjutkan ke form pengiriman agar ongkir dan total pembayaran dihitung dengan benar.
+              </p>
+            </div>
+          </div>
+        </section>
 
         <section class="form-block summary-block">
           <div class="form-block-head">
@@ -219,6 +244,7 @@ const fieldUid = crypto.randomUUID().slice(0, 8);
     productName: product.productName,
     province,
     codDisabledProvinceCodes,
+    isCodEnabled,
   })}
 />
 
