@@ -8889,3 +8889,26 @@ Owner follow-up: moved Veggie Twister FAQ below the native order form (form sort
 
 
 
+
+## 2026-12-24: cekat-shop dependency advisories and zod 4
+
+- Lockfile: vite 8.3.5 -> 8.4.6, cross-spawn 7.0.6 -> 7.1.2, ws 8.23.1, es-toolkit 1.54.0, astro 7.4.4 -> 7.5.3, wrangler
+  4.155.0 -> 4.177.0. zod 3.25 -> 4.6. 19 advisories down to 6 (0 critical); the rest come through `astro -> svgo`.
+- zod 4 removed `ZodError.errors`; both checkout routes read it and would have answered 500 to an invalid order. They
+  read `.issues` now. The product carries the same change in adsbookcms PRs #208 and #209.
+- Verified: `check` 0/0/0, 1243 tests, `build`, deploy dry-run; COD and QRIS orders placed on a `dev:local` store, an
+  invalid order answers 422, 15 pages at 390 and 1280 px. Not deployed.
+- `RELEASE.md` gained the collaborator commit, push and deploy steps.
+- `npm run dev:local` looped on a 301 in any install that declares `routes`, on unmodified `main` too: wrangler presented
+  the route's domain to the Worker. It now passes `--local-upstream` with the local address.
+
+### cekat-shop: product 1.13.0 adopted (2026-12-25)
+
+Product `9995fb6` (1.10.0 to 1.13.0) as one commit, without the product's history or its fleet notes: this repository
+is public and those carry other stores' order and ad figures. The next product merge therefore starts from the old
+merge base `be4e7db` and meets the same conflicts again; the true merge is kept locally as `chore/adsbookcms-sync-1.13`.
+
+- Product migrations `0080`/`0081` are `0087`/`0088` here (RELEASE.md, registry).
+- Two readers that exist only here offered variants the merchant hid: the ops SKU lookup and the manual order
+  picker. Both now filter `pv.is_active`.
+- 240 of the 381 events in this store's Meta outbox came from declared bots; `/api/meta-event` now skips them.

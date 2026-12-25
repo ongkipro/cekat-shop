@@ -30,10 +30,134 @@ interface ChangelogRelease {
 // changelog.test.ts fails when version.ts moves without a matching entry here.
 const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    version: "1.13.0",
+    date: "25 Desember 2026",
+    releaseTag: "2026.11-signal",
+    isLatest: true,
+    highlight: "Sinyal iklan lebih bersih, tampilan admin baru dengan mode gelap, dan alur operasional CS yang lebih lengkap.",
+    changes: [
+      {
+        title: "Bot tidak dikirim ke Meta",
+        description: "Kunjungan crawler dan browser otomatis tidak lagi dikirim lewat server ke Meta sebagai PageView atau ViewContent. Jumlah event bisa turun setelah pembaruan ini; pembelian tidak terpengaruh.",
+      },
+      {
+        title: "Konversi offline Google memakai Data Manager API",
+        description: "Google menutup jalur lama untuk integrasi baru sejak 15 Juni 2026. Jalur baru tidak memerlukan developer token. Order yang dibatalkan atau dikembalikan tidak dilaporkan sebagai konversi, termasuk yang masih berada di antrean.",
+      },
+      {
+        title: "Aturan persetujuan berjalan sebelum GTM",
+        description: "Pengaturan awal Consent Mode kini dipasang sebelum Google Tag Manager dan Google Ads dimuat.",
+      },
+      {
+        title: "Tampilan admin baru dengan tema Terang dan Gelap",
+        description: "Antarmuka admin diperbarui dengan tampilan netral yang lebih rapi serta pilihan tema Terang, Gelap, atau mengikuti sistem.",
+      },
+      {
+        title: "Delegasi CS, kuota harian WIB, dan Performa CS",
+        description: "Mendukung hingga 30 nomor WhatsApp CS, pembagian Delegasi CS langsung dari katalog produk, kuota lead harian WIB, isolasi data per akun CS, status closing CS terpisah dari status kirim, serta halaman Analitik → Performa CS dengan target SLA.",
+      },
+      {
+        title: "Order manual CS, alasan terstruktur, dan anti-spam checkout",
+        description: "CS dapat mencatat order manual dari halaman pesanan, memilih alasan closing/pembatalan terstruktur, dan toko dilindungi filter anti-spam checkout. Varian yang disembunyikan tidak tampil di pemilih order manual.",
+      },
+      {
+        title: "Custom Domain khusus Landing Page",
+        description: "Landing page dapat diarahkan ke domain khusus melalui Pengaturan → Custom Domain LP dan dipilih langsung dari daftar Landing Page.",
+      },
+      {
+        title: "Sinkronisasi Csai dan Ops API katalog/ongkir",
+        description: "Plugin webhook Csai tersedia di Pengaturan → Plugin beserta sinkronisasi status closing CS, ditambah endpoint baca katalog SKU dan estimasi ongkir COD untuk integrasi internal.",
+      },
+      {
+        title: "Pembaruan keamanan dependency dan validasi checkout",
+        description: "Seluruh celah critical pada dependency ditutup dan validasi form order diperbarui ke Zod 4 tanpa mengubah alur belanja.",
+      },
+    ],
+  },
+  {
+    version: "1.12.3",
+    date: "3 Desember 2026",
+    releaseTag: "2026.11-signal",
+    highlight: "Kolom status kerja CS disiapkan.",
+    changes: [
+      {
+        title: "Status kerja CS (persiapan)",
+        description: "Database menyimpan status kerja CS per order (menunggu, diproses, selesai, batal), terpisah dari status pengiriman kurir. Belum ada tampilan baru di versi ini; toko yang memakainya menampilkan menu Tandai sebagai.",
+      },
+    ],
+  },
+  {
+    version: "1.12.2",
+    date: "2 Desember 2026",
+    releaseTag: "2026.11-signal",
+    highlight: "Kualitas sinyal Meta tidak lagi memberi alarm palsu.",
+    changes: [
+      {
+        title: "Periode perbandingan Meta kembali 14 hari",
+        description: "Kiriman toko kembali dihitung 14 hari, periode yang terbukti cocok dengan angka Meta. Versi sebelumnya menghitung tujuh hari sehingga semua event tampak bermasalah; sekarang hanya event yang benar-benar berselisih yang ditandai.",
+      },
+    ],
+  },
+  {
+    version: "1.12.1",
+    date: "2 Desember 2026",
+    releaseTag: "2026.11-signal",
+    highlight: "Pesanan tertinggal disimpan 30 hari.",
+    changes: [
+      {
+        title: "Pesanan tertinggal disimpan 30 hari",
+        description: "Lead kini disimpan 30 hari sejak tercatat (sebelumnya 14), lalu dihapus otomatis. Laporan 30 hari menghitung lead secara lengkap, dan CS punya waktu lebih panjang untuk follow up. Lead tetap tidak bisa dihapus manual.",
+      },
+      {
+        title: "Kualitas sinyal Meta lebih hati-hati",
+        description: "Perbandingan event Meta dan kiriman toko memakai periode tujuh hari di kedua sisi. Selisih besar ditandai untuk diperiksa di Events Manager, bukan langsung disebut pengirim asing.",
+      },
+      {
+        title: "Instruksi bayar kedaluwarsa disembunyikan",
+        description: "QR, nomor VA, dan tautan bayar tidak lagi tampil untuk instruksi yang kedaluwarsa, gagal, atau sudah lunas, sehingga pembeli tidak membayar kode yang mati.",
+      },
+    ],
+  },
+  {
+    version: "1.12.0",
+    date: "2 Desember 2026",
+    releaseTag: "2026.11-signal",
+    highlight: "Lihat apa yang benar-benar diterima Meta di Pixel toko.",
+    changes: [
+      {
+        title: "Tab Kualitas sinyal di halaman Meta",
+        description: "Jumlah event server yang dicatat Meta di Pixel dibandingkan dengan yang dikirim toko, lengkap dengan EMQ, event_id, cakupan telepon dan external_id, serta diagnosa dari Meta. Bila Meta menerima jauh lebih banyak, berarti ada sumber lain yang memakai Pixel yang sama.",
+      },
+      {
+        title: "Peringatan sumber lain di Pixel",
+        description: "Status operasional dan webhook peringatan kini memberi tahu bila ada sumber lain mengirim event ke Pixel toko. Event asing itu ikut dipelajari iklan dan membuat angka Purchase serta ROAS di Ads Manager membengkak.",
+      },
+      {
+        title: "Meta Graph API v27.0",
+        description: "Pengiriman Conversions API memakai versi terbaru Meta. Contoh payload di tab Inspeksi sinyal kini sama persis dengan yang dikirim toko.",
+      },
+    ],
+  },
+  {
+    version: "1.11.0",
+    date: "13 November 2026",
+    releaseTag: "2026.11-signal",
+    highlight: "Varian bisa disembunyikan dari toko tanpa dihapus.",
+    changes: [
+      {
+        title: "Tampil di toko per varian",
+        description: "Setiap varian di form produk punya sakelar Tampil di toko. Varian yang dimatikan hilang dari halaman produk, landing page, form order, feed Meta/Google, dan API katalog, serta ditolak saat checkout. Order lama yang memakai varian itu tetap utuh.",
+      },
+      {
+        title: "Hapus varian lebih jelas",
+        description: "Varian yang sudah tercatat di order tidak bisa dihapus, jadi tombol Hapus diganti label Dipakai order. Untuk berhenti menjualnya, matikan Tampil di toko. Varian yang dihapus dari formulir baru tersimpan setelah Simpan Produk, dan formulir sekarang mengatakannya.",
+      },
+    ],
+  },
+  {
     version: "1.10.0",
     date: "10 November 2026",
     releaseTag: "2026.11-signal",
-    isLatest: true,
     highlight: "Setiap order COD sampai ke Meta sebagai Purchase, langsung dari server.",
     changes: [
       {

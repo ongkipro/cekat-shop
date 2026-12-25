@@ -8,8 +8,12 @@ import { metaNameParts, normalizeMetaText, sha256Hex, toE164Digits } from './met
  * Verified current on 2026-08-14 (v26.0, released 2026-07-29) and again on
  * 2026-11-01: v26.0 is still the newest, available until a date Meta has not
  * set; v20.0 expired 2026-09-24. Every live install carries v26.0.
+ *
+ * Moved to v27.0 (released 2026-11-04) on 2026-12-02, after reading the
+ * v27.0 Graph and Marketing API changelogs: neither touches /events, the
+ * AdsPixel node or dataset_quality. v26.0 stays available (no end date set).
  */
-export const META_GRAPH_API_VERSION = 'v26.0';
+export const META_GRAPH_API_VERSION = 'v27.0';
 /** Graph API request budget; a timeout leaves the outbox row to retry. */
 export const META_CAPI_TIMEOUT_MS = 8_000;
 

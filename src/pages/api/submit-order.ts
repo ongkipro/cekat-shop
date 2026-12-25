@@ -110,7 +110,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
     return json(
       {
         success: false,
-        error: parsed.error.errors[0]?.message || "Data tidak valid",
+        error: parsed.error.issues[0]?.message || "Data tidak valid",
         code: "VALIDATION_ERROR",
       },
       422,

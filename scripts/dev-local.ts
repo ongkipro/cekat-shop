@@ -85,9 +85,18 @@ const providerVars = {
 const worker = spawn(
   "npx",
   [
-    "wrangler", "dev", "--local",
+    // An install's wrangler.jsonc lists its custom domains under `routes`, and
+    // wrangler then rewrites every local request's origin to the first one. The
+    // host redirect (`src/lib/host-redirect.ts`) sees an https custom domain,
+    // not localhost, and 301s the browser away: dev:local could not be used on
+    // beranda-tani until this flag (2026-12-02). The product template has no
+    // routes, so this is a no-op there.
+    "wrangler", "dev", "--local", "--infer-origin-from-routes=false",
     "--port", String(port),
     ...(host ? ["--ip", host] : []),
+    // Without this wrangler presents the first `routes` domain to the Worker, whose
+    // www/canonical redirect then sends localhost back to itself forever.
+    "--local-upstream", `${host || "localhost"}:${port}`,
     "--persist-to", stateDir,
     "--env-file", envFile,
     ...Object.entries(providerVars).flatMap(([key, value]) => ["--var", `${key}:${value}`]),

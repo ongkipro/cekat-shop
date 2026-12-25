@@ -21,10 +21,14 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import MetaLandingTracker from '../components/storefront/tracking/MetaLandingTracker.astro';
 import GeoIpResolvedForm from '../components/storefront/forms/GeoIpResolvedForm.astro';
 import RatingStars from '../components/storefront/shared/RatingStars.astro';
+import LkSection from '../components/storefront/landing-pages/LkSection.astro';
+import LkTimeline from '../components/storefront/landing-pages/LkTimeline.astro';
 import { getStorefrontProducts } from '../lib/catalog';
 import { nativeLandingCanonicalPath } from '../lib/landing-pages';
 import { defaultCatalogContentId } from '../lib/catalog-feed';
+import '../styles/form-hybrid.css';
 import '../styles/landing-pages/landing.css';
+import '../styles/landing-pages/kit.css';
 import '../styles/landing-pages/contoh-landing.css';
 
 export const prerender = false;
@@ -80,6 +84,7 @@ const canonical = `${Astro.locals.tenant.siteUrl}${await nativeLandingCanonicalP
     price={price}
   />
 
+  <main>
   <section class="cl-hero">
     {product.tag && <span class="cl-tag">{product.tag}</span>}
     <h1 class="cl-headline">{product.headline || product.productName}</h1>
@@ -129,7 +134,29 @@ const canonical = `${Astro.locals.tenant.siteUrl}${await nativeLandingCanonicalP
       {product.ctaText || 'Pesan sekarang — bayar di tempat'}
     </a>
     <p class="cl-note">Gratis ongkir tersedia · Dikirim dari gudang resmi</p>
+
+    <ul class="cl-trust" aria-label="Keunggulan belanja">
+      <li>Bisa COD</li>
+      <li>Dikirim dari gudang</li>
+      <li>Dibantu admin via WhatsApp</li>
+    </ul>
   </section>
+
+  {
+    product.variants.length > 1 && (
+      <section class="cl-block" id="pilihan">
+        <h2 class="cl-h2">Pilihan {product.productName}</h2>
+        <ul class="cl-variants">
+          {product.variants.map((variant) => (
+            <li>
+              <span class="cl-variant-name">{variant.label}</span>
+              <span class="cl-variant-price">{rupiah(variant.price)}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
 
   {
     benefits.length > 0 && (
@@ -176,6 +203,19 @@ const canonical = `${Astro.locals.tenant.siteUrl}${await nativeLandingCanonicalP
     )
   }
 
+  <div class="lk-root">
+    <LkSection eyebrow="Mudah" title="Cara pesan" tone="dark">
+      <LkTimeline
+        active={2}
+        steps={[
+          { title: 'Isi data', text: 'Nama, nomor WhatsApp dan alamat di form di bawah.' },
+          { title: 'Pilih pengiriman', text: 'Dan cara bayar yang tersedia untuk wilayah Anda.' },
+          { title: 'Pesanan dicek admin', text: 'Lalu dikirim setelah dikonfirmasi.' },
+        ]}
+      />
+    </LkSection>
+  </div>
+
   <section class="cl-block cl-block--tint">
     <h2 class="cl-h2">Lengkapi data pengiriman</h2>
     <p class="cl-note">
@@ -186,6 +226,11 @@ const canonical = `${Astro.locals.tenant.siteUrl}${await nativeLandingCanonicalP
   <div id="checkout-form" class="scroll-mt-8">
     <GeoIpResolvedForm productSlug={product.slug} mode="hybrid" embedded={true} />
   </div>
+  </main>
+
+  <a class="cl-sticky" id="cl-sticky" href="#checkout-form" hidden>
+    {product.ctaText || 'Pesan sekarang'} · {rupiah(price)}
+  </a>
 
   <script slot="head" is:inline>
     document.addEventListener('click', (e) => {
@@ -199,5 +244,32 @@ const canonical = `${Astro.locals.tenant.siteUrl}${await nativeLandingCanonicalP
         .getElementById('checkout-form')
         ?.scrollIntoView({ behavior: 'smooth' });
     });
+  </script>
+  <script is:inline>
+    // Show the bar once the hero CTA has scrolled above the viewport and hide it
+    // while the form is on screen. A scroll listener, not IntersectionObserver:
+    // the observer's callbacks lag a fast jump, which left the bar showing at
+    // the top of the page.
+    (() => {
+      const bar = document.getElementById('cl-sticky');
+      const hero = document.querySelector('.cl-cta');
+      const form = document.getElementById('checkout-form');
+      if (!bar || !hero || !form) return;
+      let queued = false;
+      const sync = () => {
+        queued = false;
+        const heroGone = hero.getBoundingClientRect().bottom < 0;
+        const formSeen = form.getBoundingClientRect().top < window.innerHeight * 0.85;
+        bar.hidden = !(heroGone && !formSeen);
+      };
+      const queue = () => {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(sync);
+      };
+      addEventListener('scroll', queue, { passive: true });
+      addEventListener('resize', queue);
+      sync();
+    })();
   </script>
 </BaseLayout>

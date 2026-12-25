@@ -102,6 +102,14 @@ const outline = buttonVariants({ variant: 'outline' });
         Feed katalog
       </button>
       <button
+        id="tabBtnSignal"
+        type="button"
+        class="tab-btn border-b-2 border-transparent px-4 py-2.5 text-slate-500 hover:text-slate-900 focus:outline-none"
+        data-target="tabSignal"
+      >
+        Kualitas sinyal
+      </button>
+      <button
         id="tabBtnSpecs"
         type="button"
         class="tab-btn border-b-2 border-transparent px-4 py-2.5 text-slate-500 hover:text-slate-900 focus:outline-none"
@@ -194,6 +202,43 @@ const outline = buttonVariants({ variant: 'outline' });
           <button id="saveMeta" type="submit" class="btn-blue w-full sm:w-auto">Simpan Meta</button>
         </div>
       </form>
+    </div>
+
+    <!-- TAB: KUALITAS SINYAL (Meta Dataset Quality API vs this store's outbox) -->
+    <div id="tabSignal" class="tab-content hidden space-y-4">
+      <div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div class="space-y-1">
+            <h3 class="text-base font-semibold text-slate-900">Apa yang diterima Meta di Pixel ini</h3>
+            <p class="text-xs text-slate-500">
+              Event server yang tercatat di Meta dibandingkan dengan event yang dikirim {storeName}. Selisih besar perlu diperiksa di Events Manager; angka ini belum membuktikan pengirim lain atau perubahan ROAS.
+            </p>
+          </div>
+          <button id="signalRefresh" type="button" class={outline}>Periksa sekarang</button>
+        </div>
+        <p id="signalStatus" class="mt-4 text-sm text-slate-600" role="status" aria-live="polite">Belum diperiksa.</p>
+        <div id="signalVerdict" class="mt-4 hidden rounded-lg border p-4 text-sm" role="alert"></div>
+        <div id="signalTableWrap" class="mt-4 hidden overflow-x-auto rounded-lg border border-slate-200">
+          <table class="w-full min-w-[640px] text-left text-sm">
+            <caption class="sr-only">Event server di Meta dibandingkan dengan yang dikirim toko</caption>
+            <thead class="bg-slate-50 text-xs font-semibold text-slate-600">
+              <tr>
+                <th scope="col" class="p-3">Event</th>
+                <th scope="col" class="p-3 text-right">Event server di Meta</th>
+                <th scope="col" id="signalSentHead" class="p-3 text-right">Dikirim toko</th>
+                <th scope="col" class="p-3 text-right">EMQ</th>
+                <th scope="col" class="p-3 text-right">event_id server</th>
+                <th scope="col" class="p-3">Telepon · external_id di Meta</th>
+              </tr>
+            </thead>
+            <tbody id="signalRows" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+        <ul id="signalDiagnostics" class="mt-4 hidden list-disc space-y-1 pl-5 text-xs text-slate-600"></ul>
+        <p class="mt-4 text-xs text-slate-500">
+          Sumber: Meta Dataset Quality API dengan token CAPI toko (izin <code>read_ads_dataset_quality</code>). Kiriman toko dihitung 14 hari, periode yang terukur cocok dengan angka Meta. Waktu pembaruan dan cara penghitungan Meta dapat berbeda. Cakupan identitas rendah atau selisih besar adalah petunjuk pemeriksaan, bukan bukti asal event. Jumlah event bukan konversi teratribusi di Ads Manager.
+        </p>
+      </div>
     </div>
 
     <!-- TAB 2: TUTORIAL STEP-BY-STEP -->
@@ -293,19 +338,26 @@ const outline = buttonVariants({ variant: 'outline' });
   "data": [
     &#123;
       "event_name": "Purchase",
-      "event_time": 1723645000,
-      "event_id": "ORD-2026-88192",
+      "event_time": 1796217600,
+      "event_id": "INV-20261202-0042",
       "action_source": "website",
-      "event_source_url": "{origin}/checkout",
+      "event_source_url": "{origin}/thanks",
       "user_data": &#123;
-        "ph": [ "d54238e... (SHA-256 normalized E.164 phone)" ],
-        "fn": [ "a123... (SHA-256 first name)" ],
-        "ct": [ "b456... (SHA-256 city)" ]
+        "ph": [ "d54238e… (SHA-256, telepon E.164 62…)" ],
+        "fn": [ "a123… (SHA-256 nama depan)" ],
+        "st": [ "c789… (SHA-256 provinsi)" ],
+        "external_id": [ "e012… (SHA-256 ID pengunjung)" ],
+        "fbp": "fb.1.1796217290132.1374…",
+        "fbc": "fb.1.1796217290006.IwAR…",
+        "client_ip_address": "(dari request server)",
+        "client_user_agent": "(dari request server)"
       &#125;,
       "custom_data": &#123;
+        "content_ids": [ "76672" ],
+        "content_type": "product",
         "currency": "IDR",
         "value": 249000,
-        "transaction_id": "ORD-2026-88192"
+        "order_id": "INV-20261202-0042"
       &#125;
     &#125;
   ]
@@ -338,6 +390,133 @@ const outline = buttonVariants({ variant: 'outline' });
           }
         });
       });
+    });
+
+    // Kualitas sinyal: loaded on first open and on demand, never with the form.
+    const signalStatus = document.getElementById('signalStatus');
+    const signalVerdict = document.getElementById('signalVerdict');
+    const signalTableWrap = document.getElementById('signalTableWrap');
+    const signalRows = document.getElementById('signalRows');
+    const signalSentHead = document.getElementById('signalSentHead');
+    const signalDiagnostics = document.getElementById('signalDiagnostics');
+    const signalRefresh = document.getElementById('signalRefresh');
+    const idNumber = new Intl.NumberFormat('id-ID');
+    let signalLoaded = false;
+
+    type SignalEvent = {
+      eventName: string;
+      serverEvents: number | null;
+      sentByStore: number;
+      foreign: boolean;
+      emq: number | null;
+      eventIdServer: number | null;
+      keys: Array<{ identifier: string; percentage: number }>;
+      diagnostics: Array<{ name: string; percentage: number }>;
+    };
+    type SignalReport =
+      | { state: 'not-configured' }
+      | { state: 'unavailable'; reason: string }
+      | { state: 'ok'; verdict: string; sentWindowDays: number; events: SignalEvent[] };
+
+    const cell = (text: string, className = 'p-3 text-right tabular-nums') => {
+      const td = document.createElement('td');
+      td.className = className;
+      td.textContent = text;
+      return td;
+    };
+    const keyOf = (event: SignalEvent, identifier: string) =>
+      event.keys.find((key) => key.identifier === identifier)?.percentage;
+    const pct = (value: number | null | undefined) => (typeof value === 'number' ? `${value}%` : '—');
+
+    const showVerdict = (tone: 'bad' | 'good' | 'info', text: string) => {
+      if (!signalVerdict) return;
+      signalVerdict.textContent = text;
+      signalVerdict.className = `mt-4 rounded-lg border p-4 text-sm ${
+        tone === 'bad'
+          ? 'border-rose-200 bg-rose-50 text-rose-900'
+          : tone === 'good'
+            ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+            : 'border-slate-200 bg-slate-50 text-slate-700'
+      }`;
+    };
+
+    const renderSignal = (report: SignalReport) => {
+      signalRows?.replaceChildren();
+      signalDiagnostics?.replaceChildren();
+      signalTableWrap?.classList.add('hidden');
+      signalDiagnostics?.classList.add('hidden');
+      if (report.state === 'not-configured') {
+        showVerdict('info', 'Isi Pixel ID dan token CAPI di tab Konfigurasi dulu.');
+        return;
+      }
+      if (report.state === 'unavailable') {
+        showVerdict('info', `Meta tidak menjawab: ${report.reason}. Pengiriman event tidak terpengaruh; token yang dibuat dari Events Manager biasanya sudah punya izin baca ini.`);
+        return;
+      }
+      const purchase = report.events.find((event) => event.eventName === 'Purchase');
+      if (report.verdict === 'foreign-sender') {
+        const foreignNames = report.events.filter((event) => event.foreign).map((event) => event.eventName).join(', ');
+        showVerdict(
+          'bad',
+          `Ada selisih jumlah event yang perlu diperiksa (${foreignNames}). ${
+            purchase && purchase.serverEvents !== null
+              ? `Meta mencatat ${idNumber.format(purchase.serverEvents)} Purchase server, toko ini mengirim ${idNumber.format(purchase.sentByStore)}. `
+              : ''
+          }Bandingkan periode, sumber event, dan integrasi di Events Manager sebelum mengubah koneksi atau campaign. Selisih ini belum membuktikan pengirim asing maupun ROAS yang membengkak; Pixel yang memang dibagi beberapa toko juga dapat menghasilkan selisih.`,
+        );
+      } else if (report.verdict === 'no-server-events') {
+        showVerdict('info', 'Meta belum mencatat event server untuk Pixel ini.');
+      } else {
+        showVerdict('good', 'Tidak ada kelebihan event di atas ambang pemeriksaan. Ini bukan bukti semua event terkirim, deduplikasi berhasil, atau atribusi akurat.');
+      }
+      if (signalSentHead) signalSentHead.textContent = `Dikirim toko (${report.sentWindowDays} hari)`;
+      for (const event of report.events) {
+        const row = document.createElement('tr');
+        if (event.foreign) row.className = 'bg-rose-50/60';
+        row.append(
+          cell(event.foreign ? `${event.eventName} · selisih` : event.eventName, 'p-3 font-medium text-slate-900'),
+          cell(event.serverEvents === null ? '—' : idNumber.format(event.serverEvents)),
+          cell(idNumber.format(event.sentByStore)),
+          cell(event.emq === null ? '—' : String(event.emq)),
+          cell(pct(event.eventIdServer)),
+          cell(`${pct(keyOf(event, 'phone'))} · ${pct(keyOf(event, 'external_id'))}`, 'p-3 tabular-nums text-slate-700'),
+        );
+        signalRows?.append(row);
+      }
+      signalTableWrap?.classList.remove('hidden');
+      const diagnostics = new Map<string, number>();
+      for (const event of report.events) {
+        for (const entry of event.diagnostics) {
+          diagnostics.set(entry.name, Math.max(diagnostics.get(entry.name) ?? 0, entry.percentage));
+        }
+      }
+      for (const [name, percentage] of diagnostics) {
+        const item = document.createElement('li');
+        item.textContent = `Diagnosa Meta: ${name} (${percentage}% event)`;
+        signalDiagnostics?.append(item);
+      }
+      if (diagnostics.size) signalDiagnostics?.classList.remove('hidden');
+    };
+
+    const loadSignal = async () => {
+      signalLoaded = true;
+      signalRefresh?.setAttribute('disabled', 'true');
+      if (signalStatus) signalStatus.textContent = 'Meminta data ke Meta…';
+      try {
+        const res = await fetch('/api/admin/ads?view=signal', { headers: { Accept: 'application/json' } });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok || !payload.success) throw new Error(payload.error || 'Gagal membaca kualitas sinyal.');
+        renderSignal(payload.data as SignalReport);
+        if (signalStatus) signalStatus.textContent = `Diperiksa ${new Date().toLocaleTimeString('id-ID')}.`;
+      } catch (err) {
+        if (signalStatus) signalStatus.textContent = err instanceof Error ? err.message : 'Gagal membaca kualitas sinyal.';
+      } finally {
+        signalRefresh?.removeAttribute('disabled');
+      }
+    };
+    signalRefresh?.addEventListener('click', () => void loadSignal());
+    document.getElementById('tabBtnSignal')?.addEventListener('click', () => {
+      if (!signalLoaded) void loadSignal();
     });
 
     // Form and Data Script

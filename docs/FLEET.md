@@ -28,9 +28,8 @@ distance behind the product, last deploy and schema for each local clone.
 | 11 | skincarebpom.shop | `ongkipro/skincarebpom` | `install/skincarebpom` | 1.8.5 in tree, 371 uncommitted files | 201 | 62/80 | 2026-10-18 |
 | 12 | cekat.shop | `ongkipro/cekat-shop` | `main` (local clone) | **1.9.2** | 0 | 80/80 | 2026-11-02 |
 
-All twelve repositories and the product (`ongkipro/adsbookcms`) are
-**public** since 2026-11-01, after a full-history scan found no secret or
-customer data (test fixtures and base64 inside payment SVGs only). Never commit
+Visibility, read on 2026-12-24: this repository (`ongkipro/cekat-shop`) is **public**; the
+product (`ongkipro/adsbookcms`) and the other eleven install repositories are **private**. Never commit
 a real token, `.dev.vars`, `.env` or customer export to any of them.
 
 ### Rollout of 1.9.0-1.9.2: the orange default (2026-11-02)

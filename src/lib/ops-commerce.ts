@@ -42,7 +42,7 @@ const cleanLabel = z
 
 export const opsCommerceQuoteSchema = z
   .object({
-    variant_id: z.number().int().positive().safe(),
+    variant_id: z.number().int().positive(),
     quantity: z.number().int().min(1).max(100),
     district: cleanLabel,
     city: cleanLabel,
@@ -120,6 +120,7 @@ export async function lookupOpsCatalogBySku(
          INNER JOIN products p ON pv.product_id = p.id
         WHERE pv.sku = ?
           AND p.is_active = 1
+          AND pv.is_active = 1
         LIMIT 2`,
     )
     .bind(sku)

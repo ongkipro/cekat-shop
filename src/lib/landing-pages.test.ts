@@ -18,6 +18,7 @@ import {
   isReservedLandingSlug,
   deferOffscreenImages,
   demoteExtraH1,
+  landingPreloadImage,
   setLandingPageAsProductPage,
   setLandingPageCustomDomain,
   updateLandingPage,
@@ -780,6 +781,49 @@ test("a CMS landing page opens with an eager hero image and its own h1", () => {
   assert.match(route, /section\.type === 'headline' &&\s*section\.content_config !== null &&\s*'text' in section\.content_config/);
   // An image section that opens the page is the LCP and must not wait for the scroll.
   assert.match(route, /index === 0\s*\?\s*<section class="lp-section"><img[^>]*loading="eager" fetchpriority="high"/);
+  // Preload the opening section's own hero instead of an unrendered catalogue
+  // thumbnail, and give the page one <main> landmark unless merchant HTML wrote one.
+  assert.match(route, /preloadImages=\{preloadHeroImage\}/);
+  assert.match(route, /const htmlCarriesMain = page\.sections\.some/);
+  assert.match(route, /const MainTag = htmlCarriesMain \? 'div' : 'main'/);
+  assert.match(route, /<MainTag>/);
+  const sampleRoute = readFileSync("src/pages/contoh-landing.astro", "utf8");
+  assert.match(sampleRoute, /<main>/);
+});
+
+test("landingPreloadImage picks only the opening section's visible eager hero image", () => {
+  const product = { productName: "Demo", price: 100000, variants: [] };
+  const html = (markup: string) => ({ type: "html" as const, content_html: markup, content_config: null });
+  const image = (src: string) => ({ type: "image" as const, content_html: null, content_config: { src, alt: "" } });
+
+  // Skips script carriers, 1x1 tracking pixels, hidden/display:none, lazy and data: images.
+  assert.equal(
+    landingPreloadImage(
+      [
+        html(
+          [
+            '<img src="x" onerror="go()">',
+            '<img src="https://www.facebook.com/tr?id=1" width="1" height="1">',
+            '<img src="/hidden.webp" style="display: none">',
+            '<img src="/also-hidden.webp" hidden>',
+            '<img src="/lazy.webp" loading="lazy">',
+            '<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">',
+            '<img src="/hero.webp" width="800" height="800" loading="eager">',
+            '<img src="/second.webp">',
+          ].join(""),
+        ),
+      ],
+      product,
+    ),
+    "/hero.webp",
+  );
+  // A typed image section opening the page is preloaded; data: and blank src are ignored.
+  assert.equal(landingPreloadImage([image(" /banner.webp ")], product), "/banner.webp");
+  assert.equal(landingPreloadImage([image("data:image/png;base64,abc")], product), undefined);
+  assert.equal(landingPreloadImage([image("   ")], product), undefined);
+  // Never preload an image from a later lazy section when section 0 has none.
+  assert.equal(landingPreloadImage([html("<p>Text only</p>"), image("/below-fold.webp")], product), undefined);
+  assert.equal(landingPreloadImage([], product), undefined);
 });
 
 test("REQ-288: setLandingPageCustomDomain switches custom domain per LP and validates unknown IDs", async () => {

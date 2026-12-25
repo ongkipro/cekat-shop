@@ -103,3 +103,11 @@ test('CRM rendering replaces order variables and produces an encoded WhatsApp UR
   assert.equal(message, 'Halo Budi, order INV-1 total Rp 183.000.');
   assert.equal(buildWaUrl('081234567890', message).startsWith('https://wa.me/6281234567890?text='), true);
 });
+
+test('an email that is malformed or too long is refused in the shopper\'s language', () => {
+  for (const customer_email of ['bukan-email', `${'a'.repeat(160)}@toko.id`]) {
+    const result = orderSubmitSchema.safeParse({ ...validOrder, customer_email });
+    assert.equal(result.error?.issues[0]?.message, 'Email pembayaran tidak valid');
+  }
+  assert.equal(orderSubmitSchema.safeParse({ ...validOrder, customer_email: ' budi@toko.id ' }).data?.customer_email, 'budi@toko.id');
+});

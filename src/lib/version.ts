@@ -8,7 +8,13 @@ export type CmsVersionInfo = {
 };
 
 export const CMS_VERSION: CmsVersionInfo = {
-  version: "1.10.0",
+  version: "1.13.0",
+  // 1.13.0: /api/meta-event no longer stores or sends PageView, ViewContent, AddToCart or InitiateCheckout from a declared crawler or headless browser (Purchase is exempt); Google offline conversions go through the Data Manager API (events:ingest) instead of UploadClickConversions, need no developer token, never report a void order, and stop the batch on a destination fault; Consent Mode defaults run before GTM. No migration.
+  // 1.12.3: migration 0081 adds orders.cs_status and cs_status_at, a customer-service work status (pending, processing, complete, cancelled) kept apart from shipping_status. Nullable; nothing in the product writes it yet, so no behaviour changes. An install shows it as OrderOnline-style "Tandai sebagai".
+  // 1.12.2: the Meta dataset comparison counts the store over 14 days again, the window measured to match Meta's event_delay.total_events (1.12.1 used the documented 7 and flagged every event); dev:local works on an install whose wrangler.jsonc lists custom-domain routes. No migration.
+  // 1.12.1: abandoned leads (pesanan tertinggal) are kept 30 days instead of 14 (ADR-035 amended), and the list page says so. Meta dataset comparison uses the same seven-day window on both sides and calls a gap a mismatch to check, not a foreign sender; an expired, failed or paid instruction shows no QR, account or provider link (#201). No migration.
+  // 1.12.0: Meta's own count of server events on the pixel beside this store's (Dataset Quality API): "Kualitas sinyal" tab on the Meta page, health signal and webhook alert meta-dataset (foreign-sender) for a second sender on the pixel; Graph API v27.0; the example CAPI payload matches what is sent. No migration.
+  // 1.11.0: a variant can be hidden from the storefront without deleting it ("Tampil di toko" in the product form; migration 0080): absent from pages, forms, feeds and the Headless catalogue, refused at checkout, kept on its orders. A variant already on an order shows "Dipakai order" instead of a Hapus button the save would refuse.
   // 1.10.0: the COD Purchase is enqueued by the server at checkout and by an hourly sweep (ADR-036); a CS-converted lead is reported with the identity stored at capture; health signal meta-purchase-coverage with webhook alert; Analitik "Purchase ke Meta"; "Transfer belum dikonfirmasi" in Action needed; leads kept 14 days and never deletable by hand (ADR-035); "Kirim ulang event gagal" on the Meta page; Meta and Google ad requests time out; no PageView post without a Pixel; /thanks requests fbevents in parallel. No migration.
   // 1.9.2: with the orange accent, a filled checkout field is neutral grey again (--sf-surface-alt, not the accent tint) and the field being typed in has an ink frame (--sf-focus-frame) with the accent only in its ring, so it cannot be mistaken for the red error frame. No migration.
   // 1.9.1: the default action colour is orange (#c2410c, hover #9a3412, 5.18:1 and 7.31:1 under white text) instead of 1.9.0's blue, which was never deployed to any store. Red is the checkout error colour and brighter oranges fail AA. Same call sites and tokens as 1.9.0; a store that overrides --sf-accent keeps its colour. No migration.
@@ -61,6 +67,6 @@ export const CMS_VERSION: CmsVersionInfo = {
   // mobile order button, deploy builds before upload (BUILD-LOG 2026-10-11).
   releaseTag: "2026.11-signal",
   coreEngine: "Astro 7 SSR + Cloudflare Workers",
-  schemaVersion: 87,
-  lastUpdated: "2026-11-10",
+  schemaVersion: 89,
+  lastUpdated: "2026-12-25",
 };

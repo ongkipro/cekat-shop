@@ -1,56 +1,61 @@
-# AdsBookCMS
+# cekat.shop
 
-> Verified against disk: 2026-11-02 @ `f53486c` (test count only; the rest retains its recorded evidence and links to the owning documents)
+> Verified against disk: 2026-12-25 @ `f41920b` (setup steps run from a clean clone with no Cloudflare or GitHub login)
 
-A self-contained direct-response commerce CMS that installs onto Cloudflare Workers. One install runs one store: storefront, landing-page builder, checkout with COD and online payment, order management, courier dispatch, ad-signal tracking, and an admin dashboard — in a single Worker with its own database.
+The live store **cekat.shop**: storefront, landing pages, checkout with COD and online payment, orders, courier
+dispatch, ad tracking and admin, in one Cloudflare Worker with its own D1 database. It is an install of
+**AdsBookCMS**, whose product repository (`ongkipro/adsbookcms`) is private and is not needed to work here.
 
-**Install model: 1 installer = 1 Worker = 1 store.** Isolation comes from the deployment boundary, not from tenant routing inside the application (`DECISIONS.md` ADR-001).
+- A push to `main` runs CI and **deploys nothing**. `npm run deploy` changes the live store.
+- This repository is **public**. Never commit a secret, customer data or another store's figures.
 
-**This repository is the product. It deploys nothing itself.** An install lives in its own repository, with its own Worker, D1, KV, R2 and domain, and deploys from there. `wrangler.jsonc` here is a deployable template with all-zero resource ids, and there are no Cloudflare credentials in this repository by design (ADR-012, ADR-026).
+## Set up a new device
 
-## Install in one click
-
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ongkipro/adsbookcms)
-
-Like a WordPress installer, with Cloudflare doing the hosting part:
-
-1. **Deploy.** The button copies this repository into your own GitHub account,
-   creates the store's D1 database, KV namespace and R2 bucket in your own
-   Cloudflare account, builds, and deploys. It asks for exactly one value,
-   `INSTALL_TOKEN` — type a long random string of your own (16+ characters).
-2. **Install.** Open the Worker's `*.workers.dev` address. Every page redirects
-   to `/install`; enter the token, store name and your admin password. The
-   database schema applies itself on that first request, and the session
-   signing key is generated for you.
-3. **Set up.** The admin dashboard lists what is left — first product,
-   warehouse address, Mengantar key — and ticks each step off as you do it.
-   Add your own domain in Cloudflare (Workers → Settings → Domains & Routes)
-   whenever you are ready; the `workers.dev` copy is `noindex`.
-
-The terminal path, and what each step does underneath: `INSTALLATION.md`.
-
-The first install built on this code is `permatamall.shop`, in the separate `ongkipro/permatamall` repository. Its Cloudflare resources still carry `cmsads-*` names inherited from the upstream engine; those are legacy and deliberately not renamed, because renaming a Worker creates a new one and drops its custom domain, and D1 and R2 names cannot be changed in place.
-
----
-
-## What an install looks like
-
-Point a Worker with an empty, migrated D1 at a domain and open it. Every route redirects to `/install`, which asks once for the store name, address, optional tagline and support number, the admin username and password **you choose**, and a storefront template. Submitting writes the store row and your credential in a single transaction, then the wizard refuses to run again.
-
-`INSTALL_TOKEN` is the only secret a store must have. `AUTH_SECRET` is optional: without it the Worker generates its own session key into D1 on first use (ADR-026); set one (32+ characters) only if you want to manage the key yourself. Migrations need no terminal step either — the Worker applies the bundled chain before the first database-backed request.
-
-`admin` / `admin` remains a fallback only for an install whose credential was never claimed by a wizard, and a session on it can reach nothing but its own password change (`PRD-ADMIN-LOGIN.md`).
-
-Full procedure, including creating the Cloudflare resources: `INSTALLATION.md`.
-
----
-
-## Quick start (local)
+Needs Git, **Node 22.23.4 or newer** and npm 10+. On Windows, work inside WSL2, with the clone in the Linux home folder.
 
 ```bash
+git clone https://github.com/ongkipro/cekat-shop.git && cd cekat-shop
 npm ci
-npm run dev:local             # build + provider stand-ins + wrangler dev --local
+npm run check && npm test     # 0 errors, 0 failed
+npm run dev:local             # http://localhost:8787, leave it running
+npm run dev:seed              # second terminal: dummy products and orders
 ```
+
+Log in at <http://localhost:8787/hello> as `admin` / `dev-local-password-123`. No `.env`, `.dev.vars`, API key or
+Cloudflare login is needed: everything is local and the courier and payment providers are stand-ins.
+
+| To also | You need | Check it |
+| --- | --- | --- |
+| Push | GitHub `write` on this repository, and your own GitHub login on the device (`gh auth login`) | `gh repo view ongkipro/cekat-shop --json viewerPermission` prints `WRITE` or `ADMIN` |
+| Deploy | Access to the **Olando** Cloudflare account, then `npx wrangler login` | `npx wrangler whoami` lists Olando |
+
+Ask the owner for missing access. Never share a login or token through chat or a file in the repository.
+Set your own Git name and email first; a GitHub `noreply` address keeps your email out of a public history.
+
+## Daily work
+
+```bash
+git switch main && git pull --ff-only
+git switch -c fix/short-name
+# edit, then:
+npm run check && npm test && npm run build
+git add <the files you changed> && git commit -m "fix: what changed"
+git push -u origin HEAD
+gh pr create --fill && gh pr checks --watch      # merge when Verify is green
+```
+
+A small, checked change may also go straight to `main`. If a push is rejected, someone else pushed first:
+`git pull --rebase`, run the checks again, push. Never force-push. Deploying is a separate step with its own
+approval: `RELEASE.md`, "Commit, push, deploy as a collaborator".
+
+## If you are an AI agent
+
+Read `AGENTS.md` before the first edit; §0 is the short version. `CLAUDE.md` and `GEMINI.md` only load it.
+Then `STATUS.md` (top entry) for the current state, and `docs/ROUTE-MAP.md` to find the file behind a URL.
+
+---
+
+## Local store in detail
 
 Open <http://localhost:8787>: it redirects to `/install`; the token is
 `dev-local-install-token`. Everything a live store does works here with no
@@ -78,8 +83,6 @@ be billed. Nothing else in the store uses it.
 `npm run dev` (Astro dev server) is faster for pure UI work and also runs with
 local bindings, but without the provider stand-ins and the scheduled handler.
 
-**No dataset ships.** An install starts genuinely empty and says so: the storefront renders "Katalog sedang disiapkan", `/kontak` reports that no support number is configured, and the catalog feeds emit valid empty XML. Add products from `/admin` and they appear. Whether to offer optional sample data later is deferred (ADR-016).
-
 ---
 
 ## Stack
@@ -96,7 +99,7 @@ local bindings, but without the provider stand-ins and the scheduled handler.
 | Styling | Tailwind CSS v4 + shadcn/ui |
 | Package manager | npm (`package-lock.json` is authoritative) |
 
-Requires Node 22+ and npm 10+.
+Requires Node 22.23.4+ and npm 10+.
 
 ---
 
@@ -105,20 +108,21 @@ Requires Node 22+ and npm 10+.
 Every command below exists in `package.json`.
 
 ```bash
-npm run dev            # astro dev on :4321 — no Worker bindings
+npm run dev            # astro dev on :4321
 npm run cf:dev         # wrangler dev --local
 
-npm test               # node --test over src/lib/*.test.ts  (1165 tests)
+npm test               # node --test over src/lib and src/plugins
 npm run route-map      # regenerate docs/ROUTE-MAP.md + route-map.xml from src/pages
 npm run check          # astro check && tsc --noEmit
 npm run build          # astro build
 
 npm run db:migrate:local     # optional local preflight; runtime also upgrades
 
-# The two below act on live infrastructure and belong to an install, not to this
-# repository. Run from an install's checkout, against its own wrangler.jsonc.
-npm run db:migrate:remote    # optional explicit preflight — approval required
-npm run deploy               # wrangler deploy — deploys that install
+npm run docs:check     # local links and headings in every Markdown file
+
+# LIVE: these act on cekat.shop. Ask the owner first.
+npm run deploy               # preflight + build + wrangler deploy
+npm run db:migrate:remote    # optional; the Worker migrates itself on its first request
 ```
 
 There is no migration generator. Drizzle was removed entirely (ADR-005) — `db:generate` is not a script and drizzle-kit is not a dependency. Write migrations by hand, forward only; never edit one that has been applied.
@@ -129,9 +133,8 @@ A green build is not proof the storefront works. For any browser-visible change,
 
 ## Deploying
 
-**Pushing to `main` here deploys nothing.** `.github/workflows/ci.yml` runs check → test → build only.
-
-Deploying is an install's job. On its first database-backed request, the new Worker validates and atomically applies the bundled missing migration suffix before serving traffic. An operator may still apply migrations explicitly before deploy as a separately approved preflight. Full detail: `RELEASE.md`.
+A push runs CI only. The owner-approved `npm run deploy`, from an up-to-date `main`, puts it live; the new Worker
+applies missing migrations on its first database-backed request. Procedure and rollback: `RELEASE.md`.
 
 ---
 
@@ -142,7 +145,7 @@ src/
   pages/           storefront, admin, /api/*, /api/v1/*, feeds, media
   components/      admin/  storefront/ (forms, home, seo, shared, tracking, templates)  ui/
   lib/             business logic and colocated tests
-  db/              59 hand-authored migrations — the only schema description
+  db/              hand-authored migrations — the only schema description
   layouts/         BaseLayout, AdminLayout, EmbedLayout
   styles/           foundation.css (shared) + one entry per surface:
                     admin.css, storefront.css, form-hybrid.css (checkout)
@@ -189,6 +192,5 @@ The one document that cannot drift is the one that is not written: `docs/ROUTE-M
 
 ## Status
 
-All ten structural gaps in `ARCHITECTURE.md` §10 are closed. Remaining audited defects and blocked provider work live in `UNIMPLEMENTED_SPECS.md`; current executable state is in `STATUS.md`.
-
-Current state is `STATUS.md`; the active backlog is Phase A in `TASKS.md`; history is `BUILD-LOG.md`.
+Current state is the top entry of `STATUS.md`; open work is `UNIMPLEMENTED_SPECS.md` and `TASKS.md`; history is
+`BUILD-LOG.md`. All of them came with the product, so older entries describe other stores.

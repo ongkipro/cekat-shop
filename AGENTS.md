@@ -1,8 +1,34 @@
 # AGENTS.md — Working Agreement for AdsBookCMS
 
-> Verified against disk: 2026-11-06 @ `feb3c62` (1.9.2; §4 baseline, the lib-module count, the auth test count and the §6 guard names re-checked; other claims not re-audited)
+> Verified against disk: 2026-12-25 @ `f41920b` (§0, §4 baseline and the install-specific lines; other claims carry over from the product and were not re-audited)
 
 This file is the contract for any AI coding agent or contributor working in this repository. Read it before the first edit.
+
+## 0. Start here: this is the cekat.shop install
+
+This section wins wherever the text below, written for the product, disagrees.
+
+- **What it is.** A live store, `cekat.shop`, built on AdsBookCMS. `wrangler.jsonc` holds this store's real resource
+  ids and domains; never replace them with the product's all-zero template.
+- **Setup and daily commands** are in `README.md`. A clean clone runs, tests and serves a local store with no login.
+- **Pushing deploys nothing; `npm run deploy` is live at once.** Commit and push when the person you work for asks.
+  Deploying, any `--remote` command, provider changes and deleting data need the owner's explicit yes each time.
+- **The repository is public.** No secrets, `.dev.vars`, `.env`, customer data, or other stores' names with figures, in
+  files, commits, PR text or screenshots.
+- **Several people and agents work here.** `git pull --ff-only` before starting, one branch per task, stage only the
+  files you changed, never force-push or rewrite pushed history, never discard changes you did not make.
+- **Before every push:** `npm run check && npm test && npm run build`. After it, watch CI (`gh run watch`) until
+  `Verify` is green; a red `main` is yours to fix first.
+- **Migrations:** take the next free number in `src/db/migrations/` (now `0089`), and raise `schemaVersion` in
+  `src/lib/version.ts` with it. Two files with one number take the live store down (503). If someone else took your
+  number first, renumber yours before merging.
+- **Orders:** do not create, cancel or edit live orders to test. Use `npm run dev:local`.
+- **Checking the live store:** block tracking and order requests first (TRACKING_SPECS.md §16.1), or the visit reaches
+  Meta and Google as a real one.
+- **Finishing:** add a short top entry to `STATUS.md` when the live state changed or work is left half done, so the
+  next person can continue from the repository alone.
+
+---
 
 **The product is AdsBookCMS (single):** a direct-response commerce CMS installed onto Cloudflare Workers, where **1 installer = 1 Worker = 1 store**. `permatamall.shop` is the reference instance, not the product name.
 
@@ -13,7 +39,7 @@ This file is the contract for any AI coding agent or contributor working in this
 1. **The code wins.** When documentation and the tree disagree, the tree is right and the document is a bug to be fixed. This repository was forked from an upstream engine and its documentation described that other repository for months; assume nothing you have not verified.
 2. **Never claim something works without running it.** `npm test`, `npm run check`, `npm run build`. For anything browser-visible, open the page — an unterminated `.astro` frontmatter block once produced a live 404 while every static check stayed green.
 3. **State what you did not do.** Skipped verification, deferred scope, and unproven assumptions get named explicitly.
-4. **This repository deploys nothing.** It is the product; CI runs check, test and build only. A live store deploys from its own install repository, against its own resources. Never add a deploy step or Cloudflare credentials here.
+4. **CI deploys nothing.** It runs check, test and build only. The store is deployed by hand with `npm run deploy` (`RELEASE.md`). Never add a deploy step or Cloudflare credentials to this public repository.
 
 ---
 
@@ -23,7 +49,7 @@ Exactly one document owns each subject. Do not restate another document's truth;
 
 | Document | Owns |
 | --- | --- |
-| `README.md` | Repository entry point and orientation. Owns nothing else — it links |
+| `README.md` | Repository entry point: new-device setup and daily work |
 | `AGENTS.md` | Working rules for anyone editing this repository, including this table |
 | `ARCHITECTURE.md` | System structure, data layer, config resolution, gap register §10 |
 | `DECISIONS.md` | Architecture decisions (ADR). Append-only |
@@ -79,8 +105,10 @@ failure mode this section exists to prevent.
 - Binding names are fixed: `OMS_DB`, `SESSION`, `ASSET_BUCKET`, `AI`, `ASSETS`.
 - Provider credentials are D1-first, env-fallback. Never echo a stored credential back through a browser API.
 - The admin session key is read only through `resolveAuthSecret` (`src/lib/auth-secret.ts`): an `AUTH_SECRET` env secret of 32+ characters wins, otherwise the Worker's own key from `install_secrets` (ADR-026). Never read `install_secrets` anywhere else, and never return it.
-- `wrangler.jsonc` here is a deployable template for the Deploy to Cloudflare button: all-zero ids, no `routes`, `INSTALL_TOKEN` the only required secret. Do not add a real id, a domain, or a second required secret — each one breaks the one-click install.
+- `wrangler.jsonc` here is this store's real configuration: account, D1, KV, R2, domains, cron. Never overwrite it with the product's all-zero template; the deploy preflight refuses that.
 - Meta CAPI tokens are server-only. Browser and server Purchase share one per-order `event_id`.
+- **Every path that creates a Purchase-qualifying order sends it from the server (ADR-036).** COD checkout (`submit-order`, `submit-middle-order`, `/api/v1/checkout`) and a CS lead conversion call `scheduleCodPurchase`; a payment becoming paid (AutoLaris reconciliation, "Transfer Diterima") calls `enqueuePurchaseForPaidOrder`. `/thanks` is the browser leg, never the only leg: a buyer who never reaches it used to be a sale Meta never saw. A new order path without one of these is a defect; `meta-purchase-coverage` alerts on it.
+- **A lead is deleted only by the 30-day retention purge (ADR-035).** `deleteOrdersReleasingReservations` refuses an `abandoned` row; a source scan allows exactly two `DELETE FROM orders` (the lifecycle and the purge).
 - **One `fbq('init')` per pixel id, and `MetaPixelBase` owns it.** fbevents honours advanced matching exactly once per pixel id and discards every later call in silence — not an error, not a warning. Three files once init'd behind the pixel's bootstrap, so the browser Purchase reached Meta matched on one key while the server leg matched on eight. A page with better matching supplies it through `window.__PS_META_INIT__` and declares `__PS_META_AWAIT_MATCHING__` ahead of the pixel; nothing else calls `fbq('init')`. Tests assert this at both source and runtime (TRACKING_SPECS §4a), including that the bootstrap still exposes `__PS_META_INIT__` and `__PS_LOAD_META_PIXEL__` — their callers use `?.`, so a bootstrap without them drops matching in silence. Every browser `track` goes through `window.__PS_META_TRACK__`, which holds it until that init is issued; fbevents discards a track replayed ahead of the init.
 - **The catalogue identity fails closed for an ads payload and degrades everywhere else.** `catalogProductId` throws on a row that predates the five-digit scheme, which is right for one payload and wrong wherever the throw outlives the row — a feed, a list, a `.find` predicate, a React render. Those read `catalogProductIdOrNull`. An allowlist test in `catalog-identity.test.ts` refuses a new strict call site.
 - Every Headless route is registered in `HEADLESS_OPERATIONS` with one minimum scope. API-key usage quotas and write audit events are D1-backed and part of the request boundary, not UI-only policy.
@@ -123,7 +151,7 @@ can reach it.
 
 On a fresh clone, run `npm run check` rather than bare `npx tsc --noEmit`. `astro check` generates `.astro/types.d.ts` first; without it `tsc` reports phantom errors such as `Property 'env' does not exist on type 'ImportMeta'`.
 
-Current verified baseline: **1188 passing** (0 skipped, 2026-11-06, `ui/storefront-image-guard`, 1.9.2), 0 type errors, `astro check` 0 errors / 0 warnings / 0 hints (590 files). A change that reduces this baseline is not done.
+Current verified baseline: **1265 passing** (0 failed, 1 skipped, 2026-12-25, 1.13.0), 0 type errors, `astro check` 0 errors / 0 warnings / 0 hints. A change that reduces this baseline is not done.
 
 New non-trivial logic — a branch, a parser, a money or auth path — leaves one runnable check behind. Trivial one-liners do not need a test.
 
@@ -133,9 +161,9 @@ New non-trivial logic — a branch, a parser, a money or auth path — leaves on
 
 ## 5. Approval gates
 
-Ask before: `wrangler deploy` or any `--remote` D1 command — both act on a real install and neither belongs to this repository; creating or deleting Cloudflare resources; anything that mutates provider state at Mengantar or AutoLaris; reading or printing secrets; deleting data; pushing to a branch that an install deploys from.
+Ask before: `wrangler deploy` or any `--remote` D1 command — both act on the live store; creating or deleting Cloudflare resources; anything that mutates provider state at Mengantar or AutoLaris; reading or printing secrets; deleting data; pushing to a branch that an install deploys from.
 
-Pushing to `main` **here** deploys nothing (ADR-012), so it is ordinary work — but adding a deploy step or Cloudflare credentials to this repository is not, and must never be done.
+Pushing to `main` deploys nothing, so it is ordinary work once asked for. Adding a deploy step or Cloudflare credentials to this repository is not, and must never be done.
 
 Local work — tests, typecheck, build, local D1, reading code — needs no approval.
 
@@ -145,7 +173,7 @@ A permitted command is not an approved one. The tooling here runs with broad per
 
 ## 6. Code discipline
 
-Smallest change that is correct. Reuse what exists before adding; the codebase already has 140 non-test lib modules and duplicating one is the most common failure mode.
+Smallest change that is correct. Reuse what exists before adding; the codebase already has 141 non-test lib modules and duplicating one is the most common failure mode.
 
 Before adding a dependency, check whether the platform already provides it. Two headless UI libraries already ship side by side (`radix-ui` and `@base-ui/react`) — do not add a third.
 
