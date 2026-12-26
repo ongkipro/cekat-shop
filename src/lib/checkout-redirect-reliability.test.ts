@@ -28,8 +28,12 @@ const FORMS = [
   ["form-middle", "../scripts/form-middle.ts"],
 ] as const;
 
+const COMPLETION_FORMS = [
+  ["form-hybrid", "../scripts/form-hybrid.ts"],
+] as const;
+
 test("a failed completion-state write can never block the redirect", () => {
-  for (const [label, path] of FORMS) {
+  for (const [label, path] of COMPLETION_FORMS) {
     const source = read(path);
     const index = source.indexOf('sessionStorage.setItem("thanks_state"');
     assert.ok(index > 0, `${label} must write the completion state`);
@@ -41,10 +45,24 @@ test("a failed completion-state write can never block the redirect", () => {
       `${label} writes thanks_state unguarded — a storage failure would strand a real order`,
     );
   }
+
+  // Middle Form hands off non-COD selections to /full-form; a blocked
+  // sessionStorage write must never strand the handoff redirect either.
+  const middleSource = read("../scripts/form-middle.ts");
+  const handoffIdx = middleSource.search(
+    /sessionStorage\.setItem\(\s*MIDDLE_PAYMENT_HANDOFF_KEY/,
+  );
+  assert.ok(handoffIdx > 0, "form-middle must write the payment handoff state");
+  const beforeHandoff = middleSource.slice(Math.max(0, handoffIdx - 80), handoffIdx);
+  assert.match(
+    beforeHandoff,
+    /try \{\s*$/,
+    "form-middle writes MIDDLE_PAYMENT_HANDOFF_KEY unguarded — a storage failure would strand checkout handoff",
+  );
 });
 
 test("both completion paths carry the locator in the fragment", () => {
-  for (const [label, path] of FORMS) {
+  for (const [label, path] of COMPLETION_FORMS) {
     const source = read(path);
     assert.match(
       source,
@@ -57,6 +75,13 @@ test("both completion paths carry the locator in the fragment", () => {
       `${label} must carry the order locator in the fragment`,
     );
   }
+
+  const middleSource = read("../scripts/form-middle.ts");
+  assert.match(
+    middleSource,
+    /navigateAfterCheckout\(/,
+    "form-middle must navigate to /full-form through the shared helper",
+  );
 });
 
 test("no completion path puts an identifier in the query string", () => {

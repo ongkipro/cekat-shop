@@ -1,7 +1,22 @@
-import { isProvinceExcluded, normalizeProvinceCode } from "./province.ts";
-
 export const MIDDLE_PAYMENT_HANDOFF_KEY = "adsbook_middle_payment_handoff";
 export const MIDDLE_PAYMENT_HANDOFF_TTL_MS = 15 * 60_000;
+
+export const ALLOWED_MIDDLE_PAYMENT_METHODS = new Set<string>([
+  "manual_transfer",
+  "bank_transfer",
+  "qris",
+]);
+
+export type AllowedMiddlePaymentMethod =
+  | "manual_transfer"
+  | "bank_transfer"
+  | "qris";
+
+export function isAllowedMiddlePaymentMethod(
+  value: unknown,
+): value is AllowedMiddlePaymentMethod {
+  return typeof value === "string" && ALLOWED_MIDDLE_PAYMENT_METHODS.has(value);
+}
 
 export type MiddlePaymentOption = {
   code: string;
@@ -20,29 +35,33 @@ export type MiddlePaymentHandoff = {
   customerName: string;
   customerPhone: string;
   address: string;
-  paymentMethod: string;
+  paymentMethod: AllowedMiddlePaymentMethod;
   paymentChannel: string;
   sellerBankAccountId: number | null;
   createdAt: number;
 };
 
+/**
+ * Middle Form exposes only explicitly active non-COD payment methods
+ * (`manual_transfer`, `bank_transfer` VA, `qris`). Unknown methods, COD
+ * variants, and inactive/omitted `is_active` entries fail closed.
+ */
 export function visibleMiddlePaymentOptions(
   options: MiddlePaymentOption[],
-  province: string,
-  codDisabledProvinceCodes: string[],
 ) {
-  return isProvinceExcluded(
-    normalizeProvinceCode(province),
-    codDisabledProvinceCodes,
-  )
-    ? options.filter((option) => option.payment_method !== "cod")
-    : options;
+  return options.filter(
+    (option) =>
+      Boolean(option) &&
+      option.is_active === true &&
+      isAllowedMiddlePaymentMethod(option.payment_method),
+  );
 }
 
 /**
  * Parses and validates the same-origin sessionStorage handoff from middle-form
  * to `/full-form`. Enforces finite numeric `createdAt`, non-negative age
- * (`0 <= age <= 15 min`), exact `productSlug` match, and string/integer bounds.
+ * (`0 <= age <= 15 min`), exact `productSlug` match, allowlisted non-COD
+ * `paymentMethod`, and string/integer bounds.
  */
 export function parseMiddlePaymentHandoff(
   raw: string | null,
@@ -69,7 +88,7 @@ export function parseMiddlePaymentHandoff(
     if (age < 0 || age > MIDDLE_PAYMENT_HANDOFF_TTL_MS) {
       return null;
     }
-    if (typeof value.paymentMethod !== "string" || !value.paymentMethod.trim()) {
+    if (!isAllowedMiddlePaymentMethod(value.paymentMethod)) {
       return null;
     }
     const customerName =
@@ -90,7 +109,7 @@ export function parseMiddlePaymentHandoff(
       customerName,
       customerPhone,
       address,
-      paymentMethod: value.paymentMethod.trim().slice(0, 40),
+      paymentMethod: value.paymentMethod,
       paymentChannel,
       sellerBankAccountId,
       createdAt: value.createdAt,

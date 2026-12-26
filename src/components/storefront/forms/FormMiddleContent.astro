@@ -31,18 +31,10 @@ const defaultVariant = resolveFormVariant(product, selectedVariantId) || cheapes
 const defaultComparePrice = defaultVariant.comparePrice ?? defaultVariant.price;
 const defaultHasDiscount = defaultComparePrice > defaultVariant.price;
 const database = getRuntimeEnv(Astro.locals)?.OMS_DB as D1Database | undefined;
-const [codDisabledProvinceCodes, storeCodRow] = await Promise.all([
+const codDisabledProvinceCodes =
   codDisabledProvinceCodesProp !== undefined
-    ? Promise.resolve(codDisabledProvinceCodesProp)
-    : loadStoreCodDisabledProvinceCodes(database),
-  database?.prepare
-    ? database
-        .prepare('SELECT is_cod_enabled FROM stores ORDER BY id LIMIT 1')
-        .first<{ is_cod_enabled?: number | null }>()
-        .catch(() => null)
-    : Promise.resolve(null),
-]);
-const isCodEnabled = !storeCodRow || Number(storeCodRow.is_cod_enabled) !== 0;
+    ? codDisabledProvinceCodesProp
+    : await loadStoreCodDisabledProvinceCodes(database);
 const instanceId = `middle-${product.slug}-${embedded ? 'embedded' : 'standalone'}`;
 const RootTag = embedded ? 'section' : 'main';
 const formId = embedded ? `${instanceId}-form` : 'middle-form';
@@ -143,7 +135,7 @@ const fieldUid = crypto.randomUUID().slice(0, 8);
           </div>
         </section>
 
-        <input type="hidden" name="payment_method" value="cod" data-middle-payment-method />
+        <input type="hidden" name="payment_method" value="" data-middle-payment-method />
 
         <section class="form-block" data-middle-payment-method-block hidden>
           <div class="inner-card">
@@ -160,6 +152,24 @@ const fieldUid = crypto.randomUUID().slice(0, 8);
             </div>
           </div>
         </section>
+
+        <div class="submit-panel mt-4">
+          <div class="cta-row">
+            <button type="submit" class="submit-main" id="submit-button"
+              ><span class="submit-main-label">Lanjut ke Pembayaran</span><Icon
+                name="lucide:arrow-right"
+                class="submit-main-icon"
+                aria-hidden="true"
+              /></button
+            >
+          </div>
+          <div class="trust-strip" aria-label="Informasi pemesanan">
+            <span><Icon name="lucide:lock-keyhole" class="trust-icon" aria-hidden="true" /><i>Data pesanan</i></span>
+            <span><Icon name="lucide:shield-check" class="trust-icon" aria-hidden="true" /><i>Harga tervalidasi</i></span>
+            <span><Icon name="lucide:truck" class="trust-icon" aria-hidden="true" /><i>Konfirmasi admin</i></span>
+          </div>
+          <p id="middle-error" class="form-error" hidden></p>
+        </div>
 
         <section class="form-block summary-block">
           <div class="form-block-head">
@@ -195,37 +205,19 @@ const fieldUid = crypto.randomUUID().slice(0, 8);
               >Harga divalidasi ulang saat order diproses. Pastikan nomor WhatsApp aktif untuk konfirmasi.</span
             >
           </div>
-
-          <div class="submit-panel">
-            <div class="cta-row">
-              <button type="submit" class="submit-main" id="submit-button"
-                ><span class="submit-main-label">Buat Order Sekarang</span><Icon
-                  name="lucide:arrow-right"
-                  class="submit-main-icon"
-                  aria-hidden="true"
-                /></button
-              >
-            </div>
-            <div class="trust-strip" aria-label="Informasi pemesanan">
-              <span><Icon name="lucide:lock-keyhole" class="trust-icon" aria-hidden="true" /><i>Data pesanan</i></span>
-              <span><Icon name="lucide:shield-check" class="trust-icon" aria-hidden="true" /><i>Harga tervalidasi</i></span>
-              <span><Icon name="lucide:truck" class="trust-icon" aria-hidden="true" /><i>Konfirmasi admin</i></span>
-            </div>
-            {
-              bannerImage && (
-                <div class="mt-4 overflow-hidden border-t border-[#E5E5E5]">
-                  <img
-                    src={bannerImage}
-                    alt={`Informasi promo ${product.productName}`}
-                    class="mx-auto block h-auto w-full object-contain"
-                    loading="lazy"
-                    decoding="async"
-                  />
-                </div>
-              )
-            }
-            <p id="middle-error" class="form-error" hidden></p>
-          </div>
+          {
+            bannerImage && (
+              <div class="mt-4 overflow-hidden border-t border-[#E5E5E5]">
+                <img
+                  src={bannerImage}
+                  alt={`Informasi promo ${product.productName}`}
+                  class="mx-auto block h-auto w-full object-contain"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </div>
+            )
+          }
         </section>
       </div>
     </form>
@@ -244,7 +236,6 @@ const fieldUid = crypto.randomUUID().slice(0, 8);
     productName: product.productName,
     province,
     codDisabledProvinceCodes,
-    isCodEnabled,
   })}
 />
 

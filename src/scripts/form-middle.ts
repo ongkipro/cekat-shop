@@ -4,6 +4,7 @@ import { normalizePhone } from "../lib/validation";
 import { formatIdr } from "../lib/format-idr";
 import { pushGtmEcomEvent } from "../lib/gtm";
 import {
+  isAllowedMiddlePaymentMethod,
   MIDDLE_PAYMENT_HANDOFF_KEY,
   type MiddlePaymentOption,
   visibleMiddlePaymentOptions,
@@ -117,22 +118,10 @@ function initMiddleOrderFormInstance(
     "[data-middle-payment-help]",
   );
   const fmt = formatIdr;
-  const FALLBACK_MIDDLE_COD_OPTION: MiddlePaymentOption = {
-    code: "cod",
-    payment_method: "cod",
-    name: "COD (Bayar di Tempat)",
-    description: "Bayar tunai saat barang tiba",
-    is_active: true,
-  };
-  const fallbackMiddlePaymentOptions: MiddlePaymentOption[] =
-    parsedConfig.isCodEnabled === false ? [] : [FALLBACK_MIDDLE_COD_OPTION];
-  let middlePaymentOptions: MiddlePaymentOption[] = [...fallbackMiddlePaymentOptions];
-  let selectedMiddlePayment: MiddlePaymentOption | null =
-    visibleMiddlePaymentOptions(
-      middlePaymentOptions,
-      province,
-      parsedConfig.codDisabledProvinceCodes || [],
-    )[0] ?? null;
+  let paymentOptionsLoaded = false;
+  let paymentOptionsLoadFailed = false;
+  let middlePaymentOptions: MiddlePaymentOption[] = [];
+  let selectedMiddlePayment: MiddlePaymentOption | null = null;
   const radioName = `${parsedConfig.instanceId || "middle"}-payment-choice`;
   const escapeHtml = (value: unknown) =>
     String(value ?? "").replace(/[&<>"']/g, (character) =>
@@ -141,24 +130,21 @@ function initMiddleOrderFormInstance(
       ] || character,
     );
   const paymentLabel = (option: MiddlePaymentOption) => {
-    if (option.payment_method === "cod") return "COD (Bayar di Tempat)";
     return option.name || option.bank_code || "Pembayaran online";
   };
   const renderMiddlePaymentOptions = () => {
     if (!paymentBlock || !paymentOptionsEl) return;
-    const visible = visibleMiddlePaymentOptions(
-      middlePaymentOptions,
-      province,
-      parsedConfig.codDisabledProvinceCodes || [],
-    );
+    const visible = visibleMiddlePaymentOptions(middlePaymentOptions);
     paymentBlock.hidden = false;
     paymentOptionsEl.innerHTML = "";
     if (!visible.length) {
       selectedMiddlePayment = null;
       if (paymentMethodInput) paymentMethodInput.value = "";
       paymentHelp?.setAttribute("hidden", "");
-      paymentOptionsEl.innerHTML =
-        '<p class="rounded-none border border-[#f2c4c4] bg-[#fdf1f1] p-3 text-sm font-semibold text-[#a12626]">Metode pembayaran untuk wilayah ini belum tersedia. Hubungi admin untuk bantuan.</p>';
+      const emptyMessage = paymentOptionsLoadFailed
+        ? "Gagal memuat metode pembayaran online. Silakan muat ulang halaman atau hubungi admin."
+        : "Metode pembayaran online belum tersedia saat ini. Hubungi admin untuk bantuan.";
+      paymentOptionsEl.innerHTML = `<p class="rounded-none border border-[#f2c4c4] bg-[#fdf1f1] p-3 text-sm font-semibold text-[#a12626]">${emptyMessage}</p>`;
       syncSubmitState();
       return;
     }
@@ -189,7 +175,7 @@ function initMiddleOrderFormInstance(
         if (!next) return;
         selectedMiddlePayment = next;
         if (paymentMethodInput) paymentMethodInput.value = next.payment_method;
-        paymentHelp?.toggleAttribute("hidden", next.payment_method === "cod");
+        paymentHelp?.removeAttribute("hidden");
         const chosenLabel = input.closest(".payment-option");
         paymentOptionsEl.querySelectorAll<HTMLElement>(".payment-option").forEach((label) => {
           label.classList.toggle("is-selected", label === chosenLabel);
@@ -197,7 +183,7 @@ function initMiddleOrderFormInstance(
         syncSubmitState();
       });
     });
-    paymentHelp?.toggleAttribute("hidden", current.payment_method === "cod");
+    paymentHelp?.removeAttribute("hidden");
     syncSubmitState();
   };
   const loadMiddlePaymentOptions = async () => {
@@ -211,11 +197,13 @@ function initMiddleOrderFormInstance(
       if (!payload || payload.success === false || !Array.isArray(payload.data)) {
         throw new Error("invalid payment-methods payload");
       }
-      middlePaymentOptions = payload.data.filter(
-        (option) => option && option.is_active !== false,
-      );
+      paymentOptionsLoadFailed = false;
+      middlePaymentOptions = visibleMiddlePaymentOptions(payload.data);
     } catch {
-      middlePaymentOptions = [...fallbackMiddlePaymentOptions];
+      paymentOptionsLoadFailed = true;
+      middlePaymentOptions = [];
+    } finally {
+      paymentOptionsLoaded = true;
     }
     renderMiddlePaymentOptions();
   };
@@ -607,15 +595,17 @@ function initMiddleOrderFormInstance(
       return { disabled: true, label: "Lengkapi No. WA Terlebih Dahulu" };
     if (missing === "address")
       return { disabled: true, label: "Lengkapi Alamat Terlebih Dahulu" };
-    if (!selectedMiddlePayment)
+    if (!paymentOptionsLoaded)
+      return { disabled: true, label: "Memuat Metode Pembayaran..." };
+    if (
+      !selectedMiddlePayment ||
+      !isAllowedMiddlePaymentMethod(selectedMiddlePayment.payment_method)
+    )
       return { disabled: true, label: "Metode Pembayaran Belum Tersedia" };
 
     return {
       disabled: false,
-      label:
-        selectedMiddlePayment.payment_method === "cod"
-          ? "Buat Order Sekarang"
-          : "Lanjut ke Pembayaran",
+      label: "Lanjut ke Pembayaran",
     };
   };
 
@@ -808,7 +798,6 @@ function initMiddleOrderFormInstance(
       });
     });
 
-  let sessionGuardToken = createId(`tg_${productSlug}`);
   // Autofill can set a value and fire only `change`.
   form.addEventListener("change", syncSubmitState);
   syncSubmitState();
@@ -854,202 +843,48 @@ function initMiddleOrderFormInstance(
       return;
     }
 
-    if (!selectedMiddlePayment) {
+    if (!paymentOptionsLoaded) {
       errorEl.textContent =
-        "Metode pembayaran belum tersedia untuk wilayah ini. Silakan coba lagi atau hubungi admin.";
+        "Sedang memuat metode pembayaran, silakan tunggu sebentar.";
+      errorEl.hidden = false;
+      setSubmitting(false);
+      return;
+    }
+    if (
+      !selectedMiddlePayment ||
+      !isAllowedMiddlePaymentMethod(selectedMiddlePayment.payment_method)
+    ) {
+      errorEl.textContent = paymentOptionsLoadFailed
+        ? "Gagal memuat metode pembayaran online. Silakan muat ulang halaman atau hubungi admin."
+        : "Metode pembayaran online belum tersedia saat ini. Silakan hubungi admin.";
       errorEl.hidden = false;
       setSubmitting(false);
       return;
     }
     phoneInput.value = customerPhone;
-    if (selectedMiddlePayment.payment_method !== "cod") {
-      try {
-        sessionStorage.setItem(
-          MIDDLE_PAYMENT_HANDOFF_KEY,
-          JSON.stringify({
-            productSlug,
-            customerName,
-            customerPhone,
-            address,
-            paymentMethod: selectedMiddlePayment.payment_method,
-            paymentChannel: selectedMiddlePayment.channel_code || "",
-            sellerBankAccountId: selectedMiddlePayment.seller_bank_account_id || null,
-            createdAt: Date.now(),
-          }),
-        );
-      } catch {
-        // The full form remains usable; the buyer will re-enter the fields.
-      }
-      const target = new URL("/full-form", window.location.origin);
-      target.searchParams.set("product_id", productSlug);
-      if (checked.value) target.searchParams.set("variant_id", String(checked.value));
-      setSubmitting(true, "Membuka pembayaran...");
-      navigateAfterCheckout(target.toString());
-      return;
-    }
-    maybeTrackAddToCart();
-    if (hasQualifiedIdentity()) {
-      void trackMeta("InitiateCheckout", {
-        customer_name: customerName,
-        customer_phone: customerPhone,
-        country: "id",
-      });
-    }
-    const price = Number(checked.dataset.price || 0);
-    const label = String(checked.dataset.label || productName);
-    const eventId = createId(`middle_${productSlug}`);
-    const guardToken = sessionGuardToken;
-    let order: any = null;
+    // Middle Form always hands off allowlisted active non-COD methods to
+    // `/full-form`; it never submits direct COD orders.
     try {
-      const response = await fetch("/api/submit-middle-order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          submit_token: guardToken,
-          website: String(fd.get("contact_url_confirm") || ""),
-          customer_name: customerName,
-          customer_phone: customerPhone,
+      sessionStorage.setItem(
+        MIDDLE_PAYMENT_HANDOFF_KEY,
+        JSON.stringify({
+          productSlug,
+          customerName,
+          customerPhone,
           address,
-          province,
-          payment_method: "cod",
-          product_name: productName,
-          quantity: 1,
-          variant_unique_id: String(checked.value || ""),
-          variant_id: String(checked.value || ""),
-          shipping_cost: 0,
-          source_page_path: window.location.pathname,
+          paymentMethod: selectedMiddlePayment.payment_method,
+          paymentChannel: selectedMiddlePayment.channel_code || "",
+          sellerBankAccountId: selectedMiddlePayment.seller_bank_account_id || null,
+          createdAt: Date.now(),
         }),
-      });
-      const payload = (await response.json().catch(() => ({}))) as any;
-      if (!response.ok || payload?.success === false) {
-        if (
-          payload?.code === "AREA_REQUIRES_HYBRID" ||
-          payload?.code === "AREA_REQUIRES_FULL" ||
-          payload?.code === "COD_NOT_AVAILABLE_FOR_REGION"
-        ) {
-          errorEl.textContent =
-            payload?.error ||
-            "Wilayah Anda membutuhkan form pengiriman lengkap. Mengalihkan...";
-          errorEl.hidden = false;
-          setSubmitting(true, "Mengalihkan ke Form Lengkap...");
-          const target = new URL(window.location.href);
-          if (target.pathname === "/embed/form" || target.pathname === "/embed/form/") {
-            target.searchParams.set("mode", "full");
-            window.setTimeout(() => {
-              window.location.assign(target.toString());
-            }, 1800);
-          } else {
-            target.pathname = "/full-form";
-            target.searchParams.delete("form");
-            // /full-form bounces to the catalog without a product_id. The
-            // middle form also renders embedded on /produk/[slug], where the
-            // URL carries no product_id at all — so a customer mid-order (an
-            // address mentioning "Jl. Aceh" is enough to trip the area scan)
-            // was redirected to the catalog and lost everything they typed.
-            // Name the product and keep their chosen variant instead.
-            target.searchParams.set("product_id", productSlug);
-            if (checked.value) target.searchParams.set("variant_id", String(checked.value));
-            window.setTimeout(() => {
-              navigateAfterCheckout(target.toString());
-            }, 1800);
-          }
-          return;
-        }
-        errorEl.textContent =
-          payload?.message ||
-          payload?.error ||
-          "Maaf, order belum berhasil dibuat. Silakan coba lagi.";
-        errorEl.hidden = false;
-        setSubmitting(false);
-        return;
-      }
-      const rawOrder = payload?.data?.order || payload?.order || null;
-      order =
-        rawOrder?.data && typeof rawOrder.data === "object"
-          ? rawOrder.data
-          : rawOrder;
-      const normalizedOrderId = String(
-        payload?.data?.order_id || payload?.order_id || order?.order_id || "",
-      ).trim();
-      const normalizedOrderPk = String(
-        payload?.data?.order_pk ||
-          payload?.order_pk ||
-          order?.unique_id ||
-          order?.id ||
-          "",
-      ).trim();
-      if (order && typeof order === "object") {
-        if (normalizedOrderId) order.order_id = normalizedOrderId;
-        if (normalizedOrderPk) order.order_pk = normalizedOrderPk;
-      }
+      );
     } catch {
-      errorEl.textContent =
-        "Maaf, koneksi ke server sedang bermasalah. Silakan coba lagi.";
-      errorEl.hidden = false;
-      setSubmitting(false);
-      return;
+      // The full form remains usable; the buyer will re-enter the fields.
     }
-
-    // eventId hanya untuk lead/funnel awal. Purchase di thanks page memakai
-    // order_number - nilai yang sama dengan event_id server CAPI - supaya Meta
-    // dedup jadi 1 conversion, bukan id acak yang tidak pernah cocok.
-    const orderId = String(
-      order?.order_id ||
-        order?.invoice_number ||
-        order?.order_number ||
-        order?.unique_id ||
-        order?.id ||
-        `MID-${Date.now().toString().slice(-8)}`,
-    );
-    const orderPk = String(
-      order?.order_pk || order?.unique_id || order?.id || "",
-    );
-    const statusToken = String(order?.status_token || "");
-    const orderStatus = String(order?.status || "pending").toLowerCase();
-    const paymentStatus = String(
-      order?.payment_status || "unpaid",
-    ).toLowerCase();
-    const totalPayment = price;
-    const state = {
-      order_id: orderId,
-      order_pk: orderPk,
-      status_token: statusToken,
-      payment_method: "cod",
-      lead_only: true,
-      order_status: orderStatus,
-      payment_status: paymentStatus,
-      event_id: eventId,
-      value: price,
-      name: customerName,
-      phone: customerPhone,
-      address,
-      product_id: String(productId || ''),
-      product_name: productName,
-      product_price: price,
-      quantity: 1,
-      shipping_cost: 0,
-      payment_admin_fee: 0,
-      total_payment: totalPayment,
-      variant_unique_id: String(checked.value || ""),
-      variant_label: label,
-      assigned_whatsapp_phone: String(order?.assigned_whatsapp_phone || ""),
-      guard_token: guardToken,
-    };
-    // The order already exists in D1, so nothing here may throw: a storage
-    // write that fails must not cost the buyer their confirmation, and the
-    // CAPI Purchase is only ever triggered from `/thanks`.
-    try {
-      sessionStorage.setItem("thanks_state", JSON.stringify(state));
-    } catch {
-      // The fragment locator below carries the order on its own.
-    }
-    setSubmitting(true, "Mengalihkan...");
-
-    // The fragment is never sent to a server or a referrer, which is why it
-    // already carries the payment instructions; `/thanks` needs the same
-    // carrier to survive a lost tab or a storage write that never landed.
-    navigateAfterCheckout(
-      `/thanks#o=${encodeURIComponent(String(state.order_pk ?? ""))}&t=${encodeURIComponent(String(state.status_token ?? ""))}`,
-    );
+    const target = new URL("/full-form", window.location.origin);
+    target.searchParams.set("product_id", productSlug);
+    if (checked.value) target.searchParams.set("variant_id", String(checked.value));
+    setSubmitting(true, "Membuka pembayaran...");
+    navigateAfterCheckout(target.toString());
   });
 }

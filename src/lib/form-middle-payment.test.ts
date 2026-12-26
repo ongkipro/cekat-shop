@@ -28,40 +28,76 @@ type Option = {
   code: string;
   payment_method: string;
   name: string;
+  is_active?: boolean;
 };
 
 const options: Option[] = [
-  { code: "cod", payment_method: "cod", name: "COD" },
-  { code: "QRIS", payment_method: "qris", name: "QRIS" },
-  { code: "MANUAL_1", payment_method: "manual_transfer", name: "Transfer BCA" },
+  { code: "cod", payment_method: "cod", name: "COD", is_active: true },
+  { code: "MANUAL_1", payment_method: "manual_transfer", name: "Transfer BCA", is_active: true },
+  { code: "BCAVA", payment_method: "bank_transfer", name: "BCA Virtual Account", is_active: true },
+  { code: "QRIS", payment_method: "qris", name: "QRIS", is_active: true },
+  { code: "MANDIRIVA", payment_method: "bank_transfer", name: "Mandiri VA", is_active: false },
 ];
 
-test("middle LP keeps COD and active online methods in COD-eligible provinces", () => {
+test("middle LP hides COD and keeps only active non-COD methods (manual transfer, VA, QRIS)", () => {
   assert.deepEqual(
-    visibleMiddlePaymentOptions(options, "Jawa Barat", ["AC"]),
-    options,
+    visibleMiddlePaymentOptions(options),
+    [
+      { code: "MANUAL_1", payment_method: "manual_transfer", name: "Transfer BCA", is_active: true },
+      { code: "BCAVA", payment_method: "bank_transfer", name: "BCA Virtual Account", is_active: true },
+      { code: "QRIS", payment_method: "qris", name: "QRIS", is_active: true },
+    ],
   );
 });
 
-test("middle LP removes COD in a configured COD-excluded province", () => {
+test("middle LP excludes inactive, omitted is_active, uppercase COD, and unknown payment methods (fail-closed)", () => {
   assert.deepEqual(
-    visibleMiddlePaymentOptions(options, "Aceh", ["AC"]),
-    options.slice(1),
+    visibleMiddlePaymentOptions([
+      { code: "COD_UPPER", payment_method: "COD", name: "COD Upper", is_active: true },
+      { code: "CASH", payment_method: "cash", name: "Cash", is_active: true },
+      { code: "QRIS_OFF", payment_method: "qris", name: "QRIS", is_active: false },
+      { code: "QRIS_UNSET", payment_method: "qris", name: "QRIS Unset" },
+      { code: "MANUAL_1", payment_method: "manual_transfer", name: "Transfer BCA", is_active: true },
+    ]),
+    [{ code: "MANUAL_1", payment_method: "manual_transfer", name: "Transfer BCA", is_active: true }],
   );
 });
 
-test("middle LP accepts configured province codes and names equally", () => {
+test("middle LP returns empty when only COD is available", () => {
   assert.deepEqual(
-    visibleMiddlePaymentOptions(options, "ID-AC", ["Aceh"]),
-    options.slice(1),
-  );
-});
-
-test("middle LP returns empty when only COD exists in a COD-excluded province", () => {
-  assert.deepEqual(
-    visibleMiddlePaymentOptions([options[0]], "Papua", ["PA"]),
+    visibleMiddlePaymentOptions([options[0]]),
     [],
   );
+});
+
+test("middle LP places submit panel directly below payment options and before summary, while full form keeps submit inside summary", () => {
+  const middleSrc = readFileSync(
+    new URL("../components/storefront/forms/FormMiddleContent.astro", import.meta.url),
+    "utf8",
+  );
+  const paymentIdx = middleSrc.indexOf("data-middle-payment-method-block");
+  const submitIdx = middleSrc.indexOf('class="submit-panel');
+  const summaryIdx = middleSrc.indexOf('class="form-block summary-block"');
+  assert.ok(paymentIdx > 0 && submitIdx > paymentIdx && summaryIdx > submitIdx);
+  assert.match(middleSrc, /name="payment_method" value="" data-middle-payment-method/);
+  assert.match(middleSrc, /class="submit-main-label">Lanjut ke Pembayaran</);
+
+  const hybridSrc = readFileSync(
+    new URL("../components/storefront/forms/FormHybridContent.astro", import.meta.url),
+    "utf8",
+  );
+  const hybridSummaryIdx = hybridSrc.indexOf('class="form-block summary-block"');
+  const hybridSubmitIdx = hybridSrc.indexOf('class="submit-panel"');
+  assert.ok(hybridSummaryIdx > 0 && hybridSubmitIdx > hybridSummaryIdx);
+
+  const middleScriptSrc = readFileSync(
+    new URL("../scripts/form-middle.ts", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(middleScriptSrc, /FALLBACK_MIDDLE_COD_OPTION/);
+  assert.doesNotMatch(middleScriptSrc, /\/api\/submit-middle-order/);
+  assert.match(middleScriptSrc, /if \(!paymentOptionsLoaded\)/);
+  assert.match(middleScriptSrc, /!isAllowedMiddlePaymentMethod\(selectedMiddlePayment\.payment_method\)/);
 });
 
 test("middle LP payment handoff enforces finite timestamp, non-negative 15-minute TTL, and productSlug match", () => {
@@ -102,13 +138,25 @@ test("middle LP payment handoff enforces finite timestamp, non-negative 15-minut
     null,
   );
 
-  // Non-numeric / non-finite / mismatched productSlug / malformed JSON rejected
+  // Non-numeric / non-finite / mismatched productSlug / disallowed paymentMethod / malformed JSON rejected
   assert.equal(
     parseMiddlePaymentHandoff(JSON.stringify({ ...base, createdAt: "2026-12-25" }), "serum-uji", now),
     null,
   );
   assert.equal(
     parseMiddlePaymentHandoff(JSON.stringify({ ...base, productSlug: "produk-lain" }), "serum-uji", now),
+    null,
+  );
+  assert.equal(
+    parseMiddlePaymentHandoff(JSON.stringify({ ...base, paymentMethod: "cod" }), "serum-uji", now),
+    null,
+  );
+  assert.equal(
+    parseMiddlePaymentHandoff(JSON.stringify({ ...base, paymentMethod: "COD" }), "serum-uji", now),
+    null,
+  );
+  assert.equal(
+    parseMiddlePaymentHandoff(JSON.stringify({ ...base, paymentMethod: "cash" }), "serum-uji", now),
     null,
   );
   assert.equal(parseMiddlePaymentHandoff("{bad-json", "serum-uji", now), null);
