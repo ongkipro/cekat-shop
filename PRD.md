@@ -1,6 +1,6 @@
 # PRD — AdsBookCMS (single)
 
-> Verified against disk: 2026-12-18 @ `91774f6` (A48 added: REQ-280..REQ-290 finalized after independent review; REQ-291..293/295 deferred, REQ-294 rejected as duplicate of REQ-276; other sections retain their recorded evidence)
+> Verified against disk: 2026-12-26 @ `4c374e0` (§4 manual district selection after payment handoff checked; district detection is deferred. Other sections retain their recorded evidence.)
 
 ## A43 — Resolve kecamatan to Mengantar areas without calling Mengantar
 
@@ -1211,6 +1211,14 @@ AdsBookCMS gives one merchant a complete direct-response storefront: catalog, la
 ---
 
 The storefront sells on demand: a variant shall be purchasable whenever it is active and priced, and no stock figure shall refuse an order, hide a variant, or block a CS conversion (ADR-023). Fulfilment capacity is the merchant's, outside this system.
+
+### Deferred proposal: district detection after payment handoff
+
+**Not approved for implementation.** Keep manual district selection in the Full Form after a non-COD buyer leaves the Middle Form. Revisit if buyer feedback or checkout drop-off points to repeated address entry.
+
+- Match district and city together against the local catalogue, allowing missing administrative prefixes, punctuation and spacing differences (e.g. `Tanjung Karang Pusat` vs `Tanjungkarang Pusat`). No AI or new database in the first version.
+- Only prefill an editable, unique, consistent match validated by the existing destination resolver. Ambiguous or approximate matches require buyer confirmation. On conflict, no match or failure, keep manual search available. Never infer the destination from IP alone.
+- Ignore stale results, revalidate after address edits and never overwrite a manual choice. Preserve form routing, COD exclusions, shipping quotes, payment validation and tracking.
 
 ## 5. Payments
 
